@@ -1,0 +1,51 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 测试库连接等环境变量在 tests/conftest.py 顶部设置（需先于 app 导入）
+
+[tool.importlinter]
+root_package = "app"
+
+# 架构边界（ARCHITECTURE §4）：用 CI/本地命令 lint-imports 强制
+[[tool.importlinter.contracts]]
+name = "documents 不依赖 AI/任务/组织模块"
+type = "forbidden"
+source_modules = ["app.modules.documents"]
+forbidden_modules = [
+    "app.modules.metadata",
+    "app.modules.jobs",
+    "app.modules.workspace",
+    "app.modules.export",
+]
+
+[[tool.importlinter.contracts]]
+name = "metadata 不依赖其他业务模块（只依赖 domain/adapters）"
+type = "forbidden"
+source_modules = ["app.modules.metadata"]
+forbidden_modules = [
+    "app.modules.documents",
+    "app.modules.jobs",
+    "app.modules.workspace",
+    "app.modules.export",
+]
+
+[[tool.importlinter.contracts]]
+name = "workspace/export 不依赖业务模块"
+type = "forbidden"
+source_modules = ["app.modules.workspace", "app.modules.export"]
+forbidden_modules = [
+    "app.modules.documents",
+    "app.modules.metadata",
+    "app.modules.jobs",
+]
+
+[[tool.importlinter.contracts]]
+name = "适配层不知道任何业务模块"
+type = "forbidden"
+source_modules = ["app.adapters"]
+forbidden_modules = ["app.modules"]
+
+[[tool.importlinter.contracts]]
+name = "领域层不依赖适配层/业务层/API"
+type = "forbidden"
+source_modules = ["app.domain"]
+forbidden_modules = ["app.adapters", "app.modules", "app.api"]

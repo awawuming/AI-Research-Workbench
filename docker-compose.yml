@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: arw-postgres
+    restart: unless-stopped   # Docker Desktop/宿主机重启后自动拉起
+    environment:
+      POSTGRES_USER: arw
+      POSTGRES_PASSWORD: arw
+      POSTGRES_DB: arw
+    ports:
+      - "5433:5432"   # 5432 留给机器上其他项目的 PG，本项目固定 5433
+    volumes:
+      - arw_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arw -d arw"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  arw_pgdata:
