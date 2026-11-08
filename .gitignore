@@ -1,0 +1,24 @@
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# 运行时数据（blob 不可再生，须走备份策略而非 git）
+data/
+backend/.env
+
+# 测试产物
+backend/.coverage
+testdata/golden/*.pdf
+
+# misc
+Thumbs.db
+.DS_Store
+.coverage
+*.log
+frontend/.vite/

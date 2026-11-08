@@ -1,0 +1,211 @@
+// 后端 API 封装与类型（P1）
+export interface TopicBrief { id: number; name: string; color?: string | null }
+export interface TagBrief { id: number; name: string }
+
+export interface FileVersion {
+  id: number; version_no: number; label?: string | null; is_current: boolean
+  origin: string; paper_file_id?: number | null
+  original_filename?: string | null; sha256?: string | null
+  size_bytes?: number | null; page_count?: number | null; has_text_layer?: boolean | null
+}
+
+export interface ProvenanceEntry { source: string; confidence?: string | null; fetched_at?: string }
+
+export interface PaperMetadataRow {
+  title?: string | null
+  authors?: { name: string }[] | null
+  year?: number | null
+  venue?: string | null
+  venue_type?: string | null
+  abstract?: string | null
+  keywords?: string[] | null
+  citation_count?: number | null
+  language?: string | null
+  field_provenance?: Record<string, ProvenanceEntry>
+  locked_fields?: string[]
+  suggested_fields?: Record<string, { value: unknown; from?: ProvenanceEntry }>
+  citation_history?: { value: number; fetched_at: string; source: string }[]
+}
+
+export interface Paper {
+  id: number; display_title: string; status: string; starred: boolean
+  doi?: string | null; arxiv_id?: string | null; language?: string | null
+  created_at: string; updated_at: string
+  topics: TopicBrief[]; tags: TagBrief[]
+  has_file: boolean; year?: number | null; venue?: string | null
+}
+
+export interface PaperDetail extends Paper {
+  versions: FileVersion[]
+  metadata_row: PaperMetadataRow | null
+}
+
+export interface ImportItemReport {
+  filename: string; kind: string; paper_id?: number | null; message?: string | null
+}
+export interface ImportReport { items: ImportItemReport[]; imported: number; duplicates: number; failed: number }
+
+export interface Job {
+  id: number; job_type: string; entity_type?: string; entity_id?: number
+  status: string; progress: number; stage?: string | null
+  error?: { message?: string } | null; attempt: number
+}
+
+export interface Evidence {
+  index: number; chunk_id: number; page_start: number; page_end: number
+  breadcrumb: string; quote: string
+}
+
+const base = '/api/v1'
+
+async function handle<T>(respOrPromise: Response | Promise<Response>): Promise<T> {
+  const resp = await respOrPromise
+  if (!resp.ok) {
+    let detail = resp.statusText
+    try {
+      const body = await resp.json()
+      detail = body.detail ?? JSON.stringify(body)
+    } catch { /* ignore */ }
+    throw new Error(detail)
+  }
+  return resp.json() as Promise<T>
+}
+
+export const api = {
+  listPapers: (params: Record<string, unknown>) =>
+    handle<{ total: number; items: Paper[] }>(fetch(`${base}/papers?${new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]),
+    )}`)),
+  getPaper: (id: number) => handle<PaperDetail>(fetch(`${base}/papers/${id}`)),
+  patchPaper: (id: number, body: Partial<Pick<Paper, 'display_title' | 'status' | 'starred'>>) =>
+    handle<Paper>(fetch(`${base}/papers/${id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })),
+  deletePaper: (id: number) => handle<{ ok: boolean }>(fetch(`${base}/papers/${id}`, { method: 'DELETE' })),
+  restorePaper: (id: number) => handle<{ ok: boolean }>(fetch(`${base}/papers/${id}/restore`, { method: 'POST' })),
+  paperFileUrl: (id: number) => `${base}/papers/${id}/file`,
+
+  importFiles: (files: File[], onDuplicate: string, paperId?: number) => {
+    const fd = new FormData()
+    files.forEach((f) => fd.append('files', f))
+    fd.append('on_duplicate', onDuplicate)
+    if (paperId) fd.append('paper_id', String(paperId))
+    return handle<ImportReport>(fetch(`${base}/papers/import-files`, { method: 'POST', body: fd }))
+  },
+  importIdentifier: (identifier: string) =>
+    handle<ImportItemReport>(fetch(`${base}/papers/import-identifier`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier }),
+    })),
+  patchMetadata: (id: number, body: Record<string, unknown>) =>
+    handle<PaperDetail>(fetch(`${base}/papers/${id}/metadata`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })),
+  refreshMetadata: (id: number) =>
+    handle<{ job_id: number }>(fetch(`${base}/papers/${id}/metadata/refresh`, { method: 'POST' })),
+  actSuggestion: (id: number, field: string, action: 'accept' | 'reject') =>
+    handle<unknown>(fetch(`${base}/papers/${id}/metadata/suggested/${field}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    })),
+
+  listTopics: () => handle<TopicBrief[]>(fetch(`${base}/topics`)),
+  createTopic: (name: string) =>
+    handle<TopicBrief>(fetch(`${base}/topics`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+    })),
+  deleteTopic: (id: number) => handle<unknown>(fetch(`${base}/topics/${id}`, { method: 'DELETE' })),
+  addPapersToTopic: (topicId: number, paperIds: number[]) =>
+    handle<{ added: number }>(fetch(`${base}/topics/${topicId}/papers`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paper_ids: paperIds }),
+    })),
+  removePaperFromTopic: (topicId: number, paperId: number) =>
+    handle<unknown>(fetch(`${base}/topics/${topicId}/papers/${paperId}`, { method: 'DELETE' })),
+
+  listTags: () => handle<TagBrief[]>(fetch(`${base}/tags`)),
+  tagPaper: (paperId: number, names: string[]) =>
+    handle<{ tags: TagBrief[] }>(fetch(`${base}/papers/${paperId}/tags`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ names }),
+    })),
+  untagPaper: (paperId: number, tagId: number) =>
+    handle<unknown>(fetch(`${base}/papers/${paperId}/tags/${tagId}`, { method: 'DELETE' })),
+
+  listJobs: (params?: Record<string, string>) =>
+    handle<Job[]>(fetch(`${base}/jobs?${new URLSearchParams(params ?? {})}`)),
+  retryJob: (id: number) => handle<Job>(fetch(`${base}/jobs/${id}/retry`, { method: 'POST' })),
+
+  // ---- P2 阅读/检索 ----
+  parsePaper: (id: number) =>
+    handle<{ job_id: number }>(fetch(`${base}/papers/${id}/parse`, { method: 'POST' })),
+  getDocument: (id: number) => handle<{
+    parsed: boolean; parsed_document_id?: number; pipeline?: string; quality?: string
+    page_count?: number; chunk_count?: number; stats?: Record<string, unknown>
+    sections?: { id: number; level: number; title: string; kind?: string | null
+      page_start: number; page_end: number; inferred: boolean }[]
+  }>(fetch(`${base}/papers/${id}/document`)),
+  askPaper: (id: number, question: string) =>
+    handle<{ answer: string; evidence: Evidence[]; parsed_document_id: number | null }>(
+      fetch(`${base}/papers/${id}/ask`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question }),
+      })),
+  // SSE 流式问答：先收 evidence 事件，再逐 token
+  askPaperStream: (id: number, question: string, cb: {
+    onEvidence: (ev: { evidence?: Evidence[]; parsed_document_id?: number | null; answer_override?: string }) => void
+    onToken: (token: string) => void
+    onError: (message: string) => void
+  }) => fetch(`${base}/papers/${id}/ask/stream`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  }).then(async (resp) => {
+    if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`)
+    const reader = resp.body.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+    for (; ;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      const parts = buf.split('\n\n')
+      buf = parts.pop() ?? ''
+      for (const part of parts) {
+        let event = 'message'
+        const dataLines: string[] = []
+        for (const line of part.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim()
+          else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+        }
+        if (dataLines.length === 0) continue
+        const payload = JSON.parse(dataLines.join('\n'))
+        if (event === 'evidence') cb.onEvidence(payload)
+        else if (event === 'error') cb.onError(payload.message)
+        else if (event === 'done') return
+        else if (payload.token) cb.onToken(payload.token)
+      }
+    }
+  }),
+  locateChunk: (paperId: number, chunkId: number) => handle<{
+    chunk_id: number; page_start: number; breadcrumb: string; quote: string
+    locations: { page: number; rects: [number, number, number, number][] }[]
+  }>(fetch(`${base}/papers/${paperId}/chunks/${chunkId}/locate`)),
+  search: (query: string, opts?: { paper_id?: number; topic_id?: number; top_k?: number }) =>
+    handle<{ results: { chunk_id: number; paper_id: number; page_start: number
+      page_end: number; breadcrumb: string; text: string; score: number }[] }>(
+      fetch(`${base}/search`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, ...opts }),
+      })),
+
+  // ---- 模型选择 ----
+  listModels: () => handle<{
+    ollama_online: boolean; chat_models: string[]; active_chat_model: string
+    profile_chat_model: string; profile_chat_kind: string; embedding_model: string
+  }>(fetch(`${base}/models`)),
+  setActiveModel: (kind: 'chat', model: string) =>
+    handle<{ active_chat_model: string }>(fetch(`${base}/models/active`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind, model }),
+    })),
+}

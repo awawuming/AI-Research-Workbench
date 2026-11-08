@@ -1,0 +1,86 @@
+# AI Research Workbench
+
+面向个人研究者的、以证据溯源为第一原则的本地论文研究工作台。
+
+- 规划文档：[`docs/`](docs/)（Phase 0 五份报告 + 最终审计报告）
+- 当前阶段：**Phase 1 — 基础文献管理**（已实现）
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| 后端 | Python 3.13 + FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2 |
+| 数据库 | PostgreSQL 17 + pgvector（Docker，端口 5433） |
+| 解析 | PyMuPDF（P1 用于首页探测；P2 扩展为完整解析管线） |
+| 元数据 | Crossref / OpenAlex / arXiv API（polite pool，来源+置信度全程可溯源） |
+| 任务 | DB 队列（ProcessingJob）+ 进程内 worker |
+| 前端 | React 19 + TypeScript + Vite + Ant Design 5 |
+
+架构原则见 `docs/RESEARCH-WORKBENCH-ARCHITECTURE.md`；模块边界由 import-linter 强制（`backend/pyproject.toml`）。
+
+## 日常使用（推荐）
+
+**双击 `scripts\start.bat` 一键启动**——脚本会依次：检查/启动 Docker 引擎 → 拉起 PostgreSQL → （首次）自动装依赖 → 清理僵尸端口 → 执行数据库迁移 → 在独立窗口启动后端与前端 → 健康检查通过后自动打开浏览器。
+
+- **一键停止**：`scripts\stop.bat`（PostgreSQL 容器保持运行，数据不受影响）
+- **备份**：`scripts\backup.bat`（建议每周）；恢复演练：`scripts\restore-drill.bat`
+- **测试**：`scripts\run-tests.bat`
+- 服务窗口直接关闭 = 停止对应服务；再点一次 start.bat 会自动清端口重启
+
+## 已知环境注意事项
+
+1. **Docker Desktop 稳定性**：2026-11-07 曾出现 WSL 后端反复崩溃（数分钟内引擎消失）。已做两层缓解：`%USERPROFILE%\.wslconfig` 限制 WSL 内存 3GB（防与 Ollama 大模型争内存）；compose 配置 `restart: unless-stopped`。若再次遇到"应用全挂"，顺序为：开 Docker Desktop → 等引擎 → 双击 start.bat。
+2. **修改 Docker Desktop 设置（如代理）后**，必须让它完成"重启 WSL"，否则引擎会持续不稳、镜像拉取失败。手动等价操作：`wsl --shutdown` 后重开 Docker Desktop。
+3. **Ollama 模型**：切换问答模型后首次提问含冷加载（60~113s）。不用时建议卸载大模型释放内存：`curl http://localhost:11434/api/generate -d "{\"model\":\"模型名\",\"keep_alive\":0}"`。
+
+## 手动启动（调试用）
+
+```bash
+# 1. 数据库（首次会拉取镜像；国内网络建议配置 Docker 镜像加速）
+docker compose up -d
+
+# 2. 后端（首次：cd backend && uv venv --python 3.13 .venv
+#    && uv pip install -r requirements-dev.txt --python .venv）
+scripts\start-backend.bat        # http://127.0.0.1:8601  (API 文档 /docs)
+
+# 3. 前端
+scripts\start-frontend.bat       # http://localhost:5173
+```
+
+配置在 `backend/.env`（`ARW_` 前缀环境变量可覆盖）：**把 `ARW_METADATA_MAILTO` 改成真实邮箱**（Crossref/OpenAlex polite pool 会给更稳定的限流待遇）。
+
+## 测试与边界检查
+
+```bash
+scripts\run-tests.bat
+```
+
+- 测试连独立库 `arw_test` / `arw_migrate`（首次运行自动创建），不碰开发库
+- 合成 PDF 工厂覆盖：单栏/双栏/中文/损坏/无文本层，无网络依赖（外部 API 全部 mock）
+- import-linter 强制 5 条模块边界合约
+
+## 数据与备份
+
+- `data/blobs/`：原始 PDF（sha256 命名，**只读不可变**）；`data/exports/`：导出
+- 数据库 `arw` + `data/blobs/` 目录 = 完整备份集（P2 将提供备份恢复演练脚本）
+
+## P1 功能
+
+- 导入：拖拽/文件夹批量上传、DOI/arXiv 标识符导入；sha256+标识符双去重；损坏文件拒绝并给出原因
+- 文件版本：同一论文多版本（v1 预印本/v2 终稿），旧版保留
+- 元数据：自动提取（PDF 启发式 → arXiv/Crossref/OpenAlex 降级链）+ 人工修正（修正即锁定，外部永不覆盖）+ 低置信命中进"影子建议"待裁决
+- 组织：研究主题（Topic）、标签、阅读状态、星标、软删除/恢复
+- 任务：进度/失败原因透明可查、可重试
+- 导出：元数据 CSV / JSON
+
+## 模块结构
+
+```
+backend/app/
+  core/       配置、数据库
+  domain/     ORM 模型、标识符规则
+  adapters/   存储(blob) / PyMuPDF / 元数据 providers
+  modules/    documents | metadata | workspace | jobs | export（纯服务，互不依赖）
+  api/        路由（编排点，可引用任何 service）
+frontend/src/ App.tsx（列表+导入+任务）| PaperDrawer.tsx（详情+元数据修正）
+```

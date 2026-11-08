@@ -1,0 +1,188 @@
+/* ============================================================
+   AI Research Workbench — academic light theme (Science-like)
+   纸面浅色 · 衬线刊头 · 双细线 · 绛红点缀
+   ============================================================ */
+:root {
+  --ink: #1a1a1a;
+  --ink-soft: #5a564b;
+  --paper: #f6f5f0;
+  --surface: #ffffff;
+  --hairline: #e4e2d8;
+  --rule: #20201e;
+  --accent: #a51c30;
+  --link: #1f4e79;
+  --serif: Georgia, 'Times New Roman', 'Source Han Serif SC', 'Noto Serif SC',
+    SimSun, serif;
+  --sans: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --mono: ui-monospace, Consolas, 'Courier New', monospace;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+#root {
+  min-height: 100svh;
+}
+
+/* ---------------- masthead（期刊刊头） ---------------- */
+.masthead {
+  background: var(--surface);
+  border-bottom: 3px double var(--rule);
+}
+.masthead-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 16px 24px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.masthead-brand {
+  font-family: var(--serif);
+  font-size: 27px;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.masthead-brand .accent {
+  color: var(--accent);
+}
+.masthead-sub {
+  font-size: 10.5px;
+  letter-spacing: 2.4px;
+  text-transform: uppercase;
+  color: #8a8578;
+  margin-top: 5px;
+}
+.masthead-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.page-body {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 14px 24px 48px;
+}
+
+.toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 14px;
+}
+
+/* ---------------- 文献表（hairline 学术表） ---------------- */
+.paper-table .ant-table {
+  background: transparent;
+}
+.paper-table .ant-table-thead > tr > th {
+  background: transparent;
+  color: #8a8578;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  border-bottom: 2px solid var(--rule);
+  padding: 8px 12px;
+}
+.paper-table .ant-table-tbody > tr > td {
+  border-bottom: 1px solid var(--hairline);
+  padding: 10px 12px;
+}
+.paper-table .ant-table-tbody > tr:hover > td {
+  background: #fcfbf6;
+}
+.paper-title {
+  font-family: var(--serif);
+  font-size: 15.5px;
+  color: var(--ink);
+}
+.paper-title:hover {
+  color: var(--link);
+  text-decoration: underline;
+}
+.meta-soft {
+  color: #8a8578;
+  font-size: 12px;
+}
+
+/* ---------------- 抽屉 / 分节 ---------------- */
+.ant-drawer-title {
+  font-family: var(--serif);
+  font-size: 17px !important;
+}
+.ant-drawer .ant-descriptions-item-label {
+  color: #8a8578;
+  font-size: 12px;
+}
+.section-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: #8a8578;
+  margin: 22px 0 10px;
+}
+.section-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--hairline);
+}
+
+/* 引用块（文献条目式） */
+.citation-block {
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  padding: 10px 14px;
+}
+.citation-title {
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.citation-meta {
+  font-size: 12px;
+  color: var(--ink-soft);
+  margin-top: 4px;
+}
+
+/* ---------------- 阅读器 ---------------- */
+.reader-stage {
+  overflow: auto;
+  max-height: 72vh;
+  display: flex;
+  justify-content: center;
+  background: #e9e7e0;
+  padding: 12px 0;
+}
+.reader-page-wrap {
+  position: relative; /* 高亮覆盖层的定位基准 = 页面本体，而非滚动容器 */
+}
+.evidence-mark {
+  position: absolute;
+  background: rgba(255, 213, 0, 0.55); /* Word 荧光笔黄 */
+  mix-blend-mode: multiply;            /* 文字透出，压在纸面上 */
+  border-radius: 1px;
+  pointer-events: none;
+}

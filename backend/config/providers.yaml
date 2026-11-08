@@ -1,0 +1,33 @@
+# 模型接入配置（预留接口：接云端 API 或本地 Ollama 都只改这里）
+#
+# - 本地 Ollama：base_url 用 http://localhost:11434/v1，api_key 随意。
+#   注意在系统环境变量设 OLLAMA_CONTEXT_LENGTH=16384（Ollama 默认 4096 且静默截断）。
+# - 云端（DeepSeek 示例）：base_url: https://api.deepseek.com
+#   api_key: ${DEEPSEEK_API_KEY}   ← 从环境变量读，不要把 key 写进本文件
+# - 未来 AI API Gateway：再加一个 profile 指向网关 base_url 即可，业务零改动。
+#
+# kind: chat  = 对话/问答模型；kind: embedding = 向量模型
+
+active_chat: ollama-local
+active_embedding: ollama-bge-m3
+
+providers:
+  ollama-local:
+    base_url: http://localhost:11434/v1
+    api_key: ollama
+    model: qwen3:8b          # 8GB 显存现实可用；可改 qwen3.5:4b / qwen2.5:3b
+    kind: chat
+    timeout: 300
+
+  ollama-bge-m3:
+    base_url: http://localhost:11434/v1
+    api_key: ollama
+    model: bge-m3
+    kind: embedding
+
+  # deepseek:
+  #   base_url: https://api.deepseek.com
+  #   api_key: ${DEEPSEEK_API_KEY}
+  #   model: deepseek-chat
+  #   kind: chat
+  #   timeout: 120
