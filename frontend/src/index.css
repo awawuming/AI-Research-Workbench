@@ -173,11 +173,13 @@ body {
   max-height: 72vh;
   display: flex;
   justify-content: center;
+  align-items: flex-start; /* 关键：flex 子项不拉伸，wrap 高度=页面真实高度，高亮百分比才正确 */
   background: #e9e7e0;
   padding: 12px 0;
 }
 .reader-page-wrap {
   position: relative; /* 高亮覆盖层的定位基准 = 页面本体，而非滚动容器 */
+  flex: 0 0 auto;
 }
 .evidence-mark {
   position: absolute;
