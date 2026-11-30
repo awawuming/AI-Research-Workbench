@@ -1,17 +1,35 @@
 @echo off
 setlocal
 cd /d "%~dp0.."
+
+rem ---- [PRE] Ensure Node.js is on PATH for THIS window ----
+rem C:\Program Files\nodejs is NOT in the system/user PATH on this machine
+rem (verified via the registry on 2026-11-08), so "npm run dev" inside the
+rem frontend window died with "'npm' is not recognized" and Vite never bound
+rem 5174 while the backend on 8601 kept the status lamp green.
+rem We only extend PATH for these child windows; we do NOT edit global PATH.
+set "NODE_DIR=C:\Program Files\nodejs"
+if exist "%NODE_DIR%\node.exe" (
+  echo %PATH% | findstr /i /c:"%NODE_DIR%" >nul
+  if errorlevel 1 set "PATH=%NODE_DIR%;%PATH%"
+)
+if exist "%APPDATA%\npm\npm.cmd" (
+  echo %PATH% | findstr /i /c:"%APPDATA%\npm" >nul
+  if errorlevel 1 set "PATH=%APPDATA%\npm;%PATH%"
+)
+where node >nul 2>&1
+if errorlevel 1 echo   [!] WARNING: node.exe not found on PATH; frontend 5174 will fail.
 echo ============================================
 echo  AI Research Workbench - One-click Start
 echo ============================================
 
-rem ---- [0/6] Kill OUR stale services only (python/node on 8601/5173).
+rem ---- [0/6] Kill OUR stale services only (python/node on 8601/5174).
 rem MUST run before Docker starts: com.docker.backend.exe sometimes binds
-rem ephemeral internal ports like 5173/8601, and a blind port-kill would
+rem ephemeral internal ports like 5174/8601, and a blind port-kill would
 rem murder the Docker engine (root cause of the 2026-11-07 "crash loop").
 echo [0/6] Cleaning stale ports (only python/node processes) ...
 call :kill_my_port 8601
-call :kill_my_port 5173
+call :kill_my_port 5174
 
 rem ---- [1/6] Docker engine ----
 docker info >nul 2>&1
@@ -124,13 +142,13 @@ if %tries% gtr 30 (
   exit /b 1
 )
 ping -n 3 127.0.0.1 >nul
-curl -s -o NUL --max-time 3 -f http://localhost:5173/
+curl -s -o NUL --max-time 3 -f http://127.0.0.1:5174/
 if not %errorlevel%==0 goto :wait_fe
 
-start http://localhost:5173
+start http://127.0.0.1:5174
 echo.
 echo ============================================
-echo  ALL READY - browser opened http://localhost:5173
+echo  ALL READY - browser opened http://127.0.0.1:5174
 echo  Services run in their own windows (close = stop)
 echo  One-click stop: scripts\stop.bat
 echo ============================================
