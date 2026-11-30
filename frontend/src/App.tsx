@@ -8,10 +8,12 @@ import {
   StarFilled, StarOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type ImportReport, type Job, type Paper } from './api'
 import PaperDrawer from './PaperDrawer'
-import PdfReader, { type Highlight } from './PdfReader'
+
+const PdfReader = lazy(() => import('./PdfReader'))
+import type { Highlight } from './PdfReader'
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   unread: { label: '未读', color: 'default' },
@@ -241,7 +243,15 @@ export default function App() {
     setPapers(r.items); setTotal(r.total)
   }, [q, topicId, status, page])
 
-  useEffect(() => { load().catch((e) => message.error(String(e))) }, [load]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let active = true
+    api.listPapers({ q, topic_id: topicId, status, page, page_size: 50 })
+      .then((r) => {
+        if (active) { setPapers(r.items); setTotal(r.total) }
+      })
+      .catch((e) => { if (active) message.error(String(e)) })
+    return () => { active = false }
+  }, [q, topicId, status, page, message])
   useEffect(() => { api.listTopics().then(setTopics) }, [topicsOpen])
 
   const columns: ColumnsType<Paper> = useMemo(() => [
@@ -347,8 +357,13 @@ export default function App() {
           onChanged={() => { load(); setJobTrigger((x) => x + 1) }}
           onOpenReader={(pid, hl) => setReader({ paperId: pid, highlight: hl })} />
         {/* 阅读器必须挂顶层：antd v6 的 Modal 在 Drawer 子树内嵌套时 portal 内容会丢失 */}
-        <PdfReader paperId={reader?.paperId ?? null} open={!!reader}
-          onClose={() => setReader(null)} highlight={reader?.highlight ?? null} />
+        <Suspense fallback={null}>
+          {reader && (
+            <PdfReader key={`${reader.paperId}:${reader.highlight?.page ?? 'none'}`}
+              paperId={reader.paperId} open
+              onClose={() => setReader(null)} highlight={reader.highlight} />
+          )}
+        </Suspense>
       </div>
     </AntApp>
   )

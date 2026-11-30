@@ -5,7 +5,7 @@ import { Document, Page, pdfjs } from 'react-pdf'
 import 'react-pdf/dist/Page/TextLayer.css'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from './api'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl as string
@@ -22,12 +22,8 @@ export default function PdfReader({ paperId, open, onClose, highlight }: {
   highlight: Highlight | null
 }) {
   const [numPages, setNumPages] = useState(0)
-  const [page, setPage] = useState(1)
+  const [page, setPage] = useState(highlight?.page ?? 1)
   const markRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    if (highlight && open) setPage(highlight.page)
-  }, [highlight, open])
 
   const pageWrapStyle = {
     width: 760,

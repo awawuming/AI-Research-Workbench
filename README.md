@@ -20,6 +20,10 @@
 
 ## 日常使用（推荐）
 
+本项目现在由工作区根目录 `launcher/` 中央启动器统一编排（Hub 地址 http://127.0.0.1:8787）：ARW 前端固定 5174，与 AI-DevFlow 的前端默认端口错开，避免 127.0.0.1 端口冲突导致路由错位；也可继续双击本项目的 `scripts\start.bat` 单独启动。
+
+端口一览：ARW 前端 5174 / 后端 8601 / PG 5433。
+
 **双击 `scripts\start.bat` 一键启动**——脚本会依次：检查/启动 Docker 引擎 → 拉起 PostgreSQL → （首次）自动装依赖 → 清理僵尸端口 → 执行数据库迁移 → 在独立窗口启动后端与前端 → 健康检查通过后自动打开浏览器。
 
 - **一键停止**：`scripts\stop.bat`（PostgreSQL 容器保持运行，数据不受影响）
@@ -44,7 +48,7 @@ docker compose up -d
 scripts\start-backend.bat        # http://127.0.0.1:8601  (API 文档 /docs)
 
 # 3. 前端
-scripts\start-frontend.bat       # http://localhost:5173
+scripts\start-frontend.bat       # http://localhost:5174
 ```
 
 配置在 `backend/.env`（`ARW_` 前缀环境变量可覆盖）：**把 `ARW_METADATA_MAILTO` 改成真实邮箱**（Crossref/OpenAlex polite pool 会给更稳定的限流待遇）。
