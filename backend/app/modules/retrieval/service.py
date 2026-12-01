@@ -252,10 +252,11 @@ def ask_stream(session: Session, paper_id: int, question: str, *, top_k: int = 6
 
 
 def locate_quote(session: Session, chunk_id: int) -> dict:
-    """证据定位：在原文中搜索片段首句 → 返回页码与矩形（归一化坐标，供前端高亮）。"""
+    """Prefer distinctive body text in anchored pages; do not jump to a repeated heading."""
     import pymupdf
 
     from app.adapters.storage import BlobStore
+    from app.adapters.citations import normalized_rect
     from app.core.config import get_settings
     from app.domain.models import DocumentVersion
 
@@ -269,21 +270,25 @@ def locate_quote(session: Session, chunk_id: int) -> dict:
         raise LookupError("没有原始文件")
     path = BlobStore(get_settings().data_dir).resolve(ver.file.storage_path)
 
-    probe = chunk.text.strip().splitlines()[0][:80] if chunk.text else ""
-    probe = re.sub(r"\s+", " ", probe).strip()
+    lines = [re.sub(r"\s+", " ", line).strip() for line in chunk.text.splitlines() if line.strip()]
+    probes = [line[:140] for line in lines if len(line) >= 30][:4]
+    if not probes:
+        probes = [re.sub(r"\s+", " ", chunk.text).strip()[:140]]
     doc = pymupdf.open(str(path))
     try:
         rects_by_page: list[dict] = []
-        for pno in range(max(0, chunk.page_start - 2), min(doc.page_count, chunk.page_end + 1)):
-            page = doc[pno]
-            hits = page.search_for(probe) if probe else []
-            if not hits and len(chunk.text) > 60:
-                hits = page.search_for(chunk.text.strip()[30:90].strip())
-            if hits:
-                rects = [[round(r.x0 / page.rect.width, 4), round(r.y0 / page.rect.height, 4),
-                          round(r.x1 / page.rect.width, 4), round(r.y1 / page.rect.height, 4)]
-                         for r in hits[:6]]
-                rects_by_page.append({"page": pno + 1, "rects": rects})
+        preferred = list(range(max(0, chunk.page_start - 1), min(doc.page_count, chunk.page_end)))
+        neighbors = [p for p in [chunk.page_start - 2, chunk.page_end] if 0 <= p < doc.page_count and p not in preferred]
+        for page_group in [preferred, neighbors]:
+            for pno in page_group:
+                page = doc[pno]
+                for probe in probes:
+                    hits = page.search_for(probe) if probe else []
+                    if hits:
+                        rects_by_page.append({"page": pno + 1, "rects": [normalized_rect(page, r) for r in hits[:6]]})
+                        break
+            if rects_by_page:
+                break
         return {"chunk_id": chunk_id, "page_start": chunk.page_start,
                 "paper_file_id": pf_id,
                 "breadcrumb": chunk.breadcrumb, "quote": chunk.text[:200],

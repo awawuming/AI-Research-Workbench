@@ -191,6 +191,25 @@ body {
 .reading-workspace { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 20px; }
 .reading-original, .reading-notes { min-width: 0; max-height: 78vh; overflow: auto; }
 .reading-notes { padding: 0 12px 20px; }
+.document-pane { min-width: 0; }
+.document-title { display: block; font-family: Georgia, 'Times New Roman', serif; margin-bottom: 10px; }
+.document-toolbar { padding-bottom: 10px; }
+.document-stage { justify-content: flex-start; position: relative; max-height: 65vh; min-height: 280px; }
+.document-stage .reader-page-wrap { margin-inline: auto; background: #fff; box-shadow: 0 1px 5px #0002; }
+.document-stage:focus-visible { outline: 2px solid #a47c32; outline-offset: 2px; }
+.citation-marker { position: absolute; z-index: 4; margin: 0; padding: 0; min-width: 8px; min-height: 10px; border: 0; background: transparent; cursor: pointer; border-radius: 2px; }
+.citation-marker:hover, .citation-marker:focus-visible { background: #c48b252b; outline: 2px solid #a47c32; outline-offset: 2px; }
+.citation-help { font-size: 12px; min-height: 18px; }
+.citation-context { font-size: 12px; color: var(--ink-soft); margin: 12px 0; }
+.citation-context summary { cursor: pointer; }
+.citation-context p, .reference-entry { white-space: pre-wrap; font-family: Georgia, 'Times New Roman', serif; }
+.reference-matches { display: grid; gap: 6px; margin: 10px 0; }
+.reference-matches .ant-btn { white-space: normal; height: auto; min-height: 32px; text-align: left; }
+.related-passages { border-top: 1px solid var(--rule, #ddd); margin-top: 12px; padding: 12px 0; max-height: 180px; overflow: auto; }
+.reference-metadata { margin: 10px 0; font-size: 13px; }
+.reference-metadata summary { cursor: pointer; color: var(--ink-soft); }
+.passage-candidate { padding: 8px 12px; border-left: 2px solid #b08a44; background: #f8f6f1; margin: 8px 0; }
+.passage-candidate .ant-typography { font-family: Georgia, 'Times New Roman', serif; font-size: 13px; }
 .reading-comparison { border-collapse: collapse; width: 100%; }
 .reading-comparison th, .reading-comparison td { border: 1px solid #ddd; padding: 12px; min-width: 220px; white-space: pre-wrap; vertical-align: top; }
 .reading-comparison th { background: #fafafa; }
