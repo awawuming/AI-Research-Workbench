@@ -188,3 +188,13 @@ body {
   border-radius: 1px;
   pointer-events: none;
 }
+.reading-workspace { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 20px; }
+.reading-original, .reading-notes { min-width: 0; max-height: 78vh; overflow: auto; }
+.reading-notes { padding: 0 12px 20px; }
+.reading-comparison { border-collapse: collapse; width: 100%; }
+.reading-comparison th, .reading-comparison td { border: 1px solid #ddd; padding: 12px; min-width: 220px; white-space: pre-wrap; vertical-align: top; }
+.reading-comparison th { background: #fafafa; }
+@media (max-width: 1000px) {
+  .reading-workspace { grid-template-columns: minmax(0, 1fr); }
+  .reading-original, .reading-notes { max-height: 65vh; }
+}

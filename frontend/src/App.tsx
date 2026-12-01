@@ -11,6 +11,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type ImportReport, type Job, type Paper } from './api'
 import PaperDrawer from './PaperDrawer'
+import ComparisonPanel from './ComparisonPanel'
 
 const PdfReader = lazy(() => import('./PdfReader'))
 import type { Highlight } from './PdfReader'
@@ -226,6 +227,7 @@ export default function App() {
   const [importOpen, setImportOpen] = useState(false)
   const [topicsOpen, setTopicsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
   const [reader, setReader] = useState<{ paperId: number; highlight: Highlight | null } | null>(null)
   const [jobTrigger, setJobTrigger] = useState(0)
   const [modelsInfo, setModelsInfo] = useState<{
@@ -327,6 +329,7 @@ export default function App() {
       <div className="page-body">
         <div className="toolbar-row">
           <Button size="small" icon={<SearchOutlined />} onClick={() => setSearchOpen(true)}>全库检索</Button>
+          <Button size="small" onClick={() => setCompareOpen(true)}>阅读对比</Button>
           <Button size="small" icon={<ExportOutlined />} onClick={() => setTopicsOpen(true)}>主题</Button>
           <span style={{ flex: 1 }} />
           <Button size="small" icon={<DownloadOutlined />} href="/api/v1/export/papers.csv" target="_blank">CSV</Button>
@@ -353,6 +356,7 @@ export default function App() {
           onChanged={() => { load(); api.listTopics().then(setTopics) }} />
         <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)}
           onOpenPaper={(pid) => setDetailId(pid)} />
+        <ComparisonPanel open={compareOpen} onClose={() => setCompareOpen(false)} papers={papers} />
         <PaperDrawer paperId={detailId} onClose={() => setDetailId(null)}
           onChanged={() => { load(); setJobTrigger((x) => x + 1) }}
           onOpenReader={(pid, hl) => setReader({ paperId: pid, highlight: hl })} />

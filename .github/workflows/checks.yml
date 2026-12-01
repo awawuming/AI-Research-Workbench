@@ -1,0 +1,60 @@
+name: Reading workbench checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: arw
+          POSTGRES_PASSWORD: arw
+          POSTGRES_DB: postgres
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U arw"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install fast-parser and test dependencies
+        run: |
+          python -c "from pathlib import Path; Path('/tmp/arw-ci-requirements.txt').write_text('\n'.join(line for line in Path('requirements.txt').read_text().splitlines() if not line.startswith('docling')))"
+          pip install -r /tmp/arw-ci-requirements.txt pytest import-linter
+      - name: Prepare isolated test database
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect('postgresql://arw:arw@localhost:5433/postgres', autocommit=True) as c:
+              c.execute('CREATE DATABASE arw_test')
+          with psycopg.connect('postgresql://arw:arw@localhost:5433/arw_test', autocommit=True) as c:
+              c.execute('CREATE EXTENSION IF NOT EXISTS vector')
+          PY
+      - run: python -m pytest tests unit_tests -q
+      - run: lint-imports
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run lint

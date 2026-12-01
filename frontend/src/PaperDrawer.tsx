@@ -55,7 +55,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
     try {
       const loc = await api.locateChunk(detail.id, chunkId)
       const first = loc.locations[0]
-      hl = { page: first?.page ?? page, rects: first?.rects ?? [] }
+      hl = { page: first?.page ?? page, rects: first?.rects ?? [], fileId: loc.paper_file_id }
     } catch {
       hl = { page, rects: [] }
     }
@@ -137,6 +137,12 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
               onOpenReader(detail.id, null)
             }}>阅读</Button>
           </Tooltip>
+          <Button size="small" onClick={async () => {
+            try {
+              const r = await api.reindexPaper(detail.id)
+              message.info(`已派发重索引任务 #${r.job_id}`)
+            } catch (e) { message.error(String(e)) }
+          }}>重建索引</Button>
           <Popconfirm title="移入回收站？（可恢复）" onConfirm={async () => {
             await api.deletePaper(detail.id); message.success('已软删除'); onClose(); onChanged()
           }}>
@@ -233,7 +239,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
           <Tag>未解析（点上方文件图标按钮解析）</Tag>
         )}
       </div>
-      {detail.id && <AskPanel paperId={detail.id} onJumpEvidence={jumpEvidence} />}
+      {detail.id && <AskPanel key={detail.id} paperId={detail.id} onJumpEvidence={jumpEvidence} />}
     </Drawer>
   )
 }

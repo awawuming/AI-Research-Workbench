@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.domain.models import PaperChunk, PaperSection, ResearchTopic
+from app.domain.models import PaperChunk, PaperSection, DocumentVersion, PaperFile
 from app.modules.documents import service as documents_service
 from app.modules.jobs.service import enqueue
 from app.modules.parsing import service as parsing_service
@@ -15,6 +15,32 @@ from app.modules.retrieval import service as retrieval_service
 from app.modules.workspace.service import get_default_workspace
 
 router = APIRouter(tags=["reading"])
+
+
+@router.post("/papers/{paper_id}/reindex")
+def reindex_paper(paper_id: int, db: Session = Depends(get_db)):
+    parsed = parsing_service.get_active_document(db, paper_id)
+    if parsed is None:
+        raise HTTPException(422, "请先解析当前 PDF")
+    job = enqueue(db, job_type="index", entity_type="parsed_document", entity_id=parsed.id,
+                  payload={"force": True})
+    db.commit()
+    return {"job_id": job.id}
+
+
+@router.get("/papers/{paper_id}/files/{paper_file_id}")
+def version_file(paper_id: int, paper_file_id: int, db: Session = Depends(get_db)):
+    from fastapi.responses import FileResponse
+    from app.adapters.storage import BlobStore
+    from app.core.config import get_settings
+
+    version = db.scalar(select(DocumentVersion).where(
+        DocumentVersion.paper_id == paper_id, DocumentVersion.paper_file_id == paper_file_id))
+    if version is None:
+        raise HTTPException(404, "文件不属于这篇论文")
+    file = db.get(PaperFile, paper_file_id)
+    return FileResponse(BlobStore(get_settings().data_dir).resolve(file.storage_path),
+                        media_type="application/pdf")
 
 
 @router.post("/papers/{paper_id}/parse")
@@ -94,10 +120,10 @@ def ask_paper_stream(paper_id: int, body: AskIn, db: Session = Depends(get_db)):
 
 
 class SearchIn(BaseModel):
-    query: str
+    query: str = Field(min_length=1, max_length=4000)
     paper_id: int | None = None
     topic_id: int | None = None
-    top_k: int = 8
+    top_k: int = Field(default=8, ge=1, le=40)
 
 
 @router.post("/search")
@@ -113,14 +139,20 @@ def search(body: SearchIn, db: Session = Depends(get_db)):
         if not paper_ids:
             return {"results": []}
 
-    hits = retrieval_service.hybrid_search(
-        db, body.query, paper_id=body.paper_id, paper_ids=paper_ids, top_k=body.top_k,
-    )
+    try:
+        hits = retrieval_service.hybrid_search(
+            db, body.query, paper_id=body.paper_id, paper_ids=paper_ids, top_k=body.top_k,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
     return {"results": hits}
 
 
 @router.get("/papers/{paper_id}/chunks/{chunk_id}/locate")
 def locate_chunk(paper_id: int, chunk_id: int, db: Session = Depends(get_db)):
+    chunk = db.get(PaperChunk, chunk_id)
+    if chunk is None or chunk.paper_id != paper_id:
+        raise HTTPException(404, "证据块不属于这篇论文")
     try:
         return retrieval_service.locate_quote(db, chunk_id)
     except LookupError as exc:
