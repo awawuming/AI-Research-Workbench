@@ -8,6 +8,8 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
@@ -35,7 +37,7 @@ async def lifespan(app: FastAPI):
     runner.stop_worker()
 
 
-app = FastAPI(title="AI Research Workbench", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="AI Research Workbench", version="0.3.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -46,6 +48,13 @@ app.add_middleware(
 )
 
 app.include_router(api_router, prefix="/api/v1")
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # Do not echo request bodies containing API keys in validation errors.
+    return JSONResponse(status_code=422, content={'detail': [
+        {'loc': list(error['loc']), 'msg': error['msg'], 'type': error['type']} for error in exc.errors()]})
 
 
 @app.get("/api/v1/health")

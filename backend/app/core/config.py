@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     # --- 文件存储（DATA-MODEL §3：blobs 只读 / derived / exports / backups） ---
     data_dir: Path = BACKEND_DIR.parent / "data"
+    providers_file: Path | None = None
 
     # --- HTTP 服务 ---
     host: str = "127.0.0.1"

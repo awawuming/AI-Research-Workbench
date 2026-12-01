@@ -1,0 +1,2 @@
+# Optional isolated Linux browser-check harness, not needed to run the application.
+pgserver>=0.1.4

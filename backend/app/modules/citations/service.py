@@ -82,15 +82,15 @@ def match_reference(session: Session, source_paper_id: int, entry: dict) -> list
 def resolve(session: Session, paper_id: int, file_id: int, marker_id: str, number: int) -> dict:
     file, doc = source_document(session, paper_id, file_id)
     marker = next((m for m in doc['markers'] if m['id'] == marker_id), None)
-    if marker is None or number not in marker['numbers']:
+    if marker is None or (number not in marker['numbers'] and not (number == 0 and not marker['numbers'])):
         raise ValueError('引用位置与编号不匹配，请重新点击正文引用')
     entries = [e for e in doc['references'] if e['number'] == number]
     base = {'source_paper_id': paper_id, 'source_file_id': file.id, 'marker': marker, 'number': number,
             'matches': [], 'reference': entries[0] if len(entries) == 1 else None}
     if len(entries) != 1:
-        return {**base, 'status': 'unresolved', 'message': '未唯一识别此编号的参考文献，请对照文末列表核对。'}
+        return {**base, 'status': 'unresolved', 'message': '未唯一识别这处引用的参考文献，请对照文末列表核对。'}
     matches = match_reference(session, paper_id, entries[0])
-    exact = len(matches) == 1 and matches[0]['basis'] in ('doi', 'arxiv')
+    exact = len(matches) == 1 and matches[0]['basis'] in ('doi', 'arxiv') and not marker.get('ambiguous')
     return {**base, 'matches': matches, 'status': 'matched' if exact else 'confirm' if matches else 'missing',
             'message': '已依据标识符匹配文献；相关段落仍需检索和核对。' if exact else
                        '请确认目标论文，标题匹配不代表引用关系已经核实。' if matches else

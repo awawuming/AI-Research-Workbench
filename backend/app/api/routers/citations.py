@@ -24,12 +24,38 @@ def reader_file(paper_id: int, file_id: int | None = Query(default=None, gt=0), 
 class CitationIn(BaseModel):
     file_id: int = Field(gt=0)
     marker_id: str = Field(min_length=1, max_length=80)
-    number: int = Field(gt=0, le=9999)
+    number: int = Field(ge=0, le=9999)
 
 
 class RelatedIn(CitationIn):
     target_paper_id: int = Field(gt=0)
     target_file_id: int = Field(gt=0)
+
+
+class FindIn(BaseModel):
+    file_id: int = Field(gt=0)
+    query: str = Field(min_length=2, max_length=120)
+
+
+@router.post('/papers/{paper_id}/find-text')
+def find_text(paper_id: int, body: FindIn, db: Session = Depends(get_db)):
+    import pymupdf
+    from app.adapters.citations import normalized_rect
+    if len(body.query.strip()) < 2:
+        raise HTTPException(422, '请输入至少两个有效字符')
+    try:
+        file, path = service.source_file(db, paper_id, body.file_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from None
+    locations = []
+    with pymupdf.open(str(path)) as doc:
+        for page in doc:
+            rects = page.search_for(body.query.strip())
+            if rects:
+                locations.append({'page': page.number + 1, 'rects': [normalized_rect(page, r) for r in rects[:20]]})
+            if len(locations) >= 30:
+                break
+    return {'paper_file_id': file.id, 'locations': locations}
 
 
 @router.get('/papers/{paper_id}/citations')

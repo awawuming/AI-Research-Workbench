@@ -1,13 +1,17 @@
 import { Alert, Button, Empty, Select, Space, Spin, Typography, Upload } from 'antd'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type CitationMarker, type CitationMatch, type CitationResolution, type RelatedPassages } from './api'
+import { api, type CitationMarker, type CitationMatch, type CitationResolution, type RelatedPassages, type SelectionAction, type TextSelection } from './api'
 import DocumentPane, { type DocumentPaneHandle } from './DocumentPane'
 
 const BASIS = { doi: 'DOI 一致', arxiv: 'arXiv ID 一致', title: '标题候选 · 需确认' }
 
-export default function CitationWorkspace({ paperId, fileId, marker, number, onNumber, onReturn }: {
+export default function CitationWorkspace({ paperId, fileId, marker, number, onNumber, onReturn, onOpenDocument, onLocateDocument, onSelection, onCollect }: {
   paperId: number; fileId: number; marker: CitationMarker; number: number
   onNumber: (number: number) => void; onReturn: () => void
+  onOpenDocument?: (paper: CitationMatch) => void
+  onLocateDocument?: (paper: CitationMatch, anchor: { page: number; rects: import('./api').PdfRect[] }) => void
+  onSelection?: (selection: TextSelection, action: SelectionAction) => void
+  onCollect?: (chunkId: number) => void
 }) {
   const [resolution, setResolution] = useState<CitationResolution | null>(null)
   const [selected, setSelected] = useState<CitationMatch | null>(null)
@@ -17,6 +21,7 @@ export default function CitationWorkspace({ paperId, fileId, marker, number, onN
   const [locating, setLocating] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [uploading, setUploading] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const pane = useRef<DocumentPaneHandle>(null)
   const request = useRef<AbortController | null>(null)
   const locateRequest = useRef(0)
@@ -42,7 +47,8 @@ export default function CitationWorkspace({ paperId, fileId, marker, number, onN
   const choose = useCallback((match: CitationMatch) => {
     locateRequest.current++; setLocating(false); setSelected(match); setRelated(null); setError(null)
     if (match.paper_file_id) void findRelated(match)
-  }, [findRelated])
+    if (match.paper_file_id) onOpenDocument?.(match)
+  }, [findRelated, onOpenDocument])
   useEffect(() => {
     const abort = new AbortController()
     api.resolveCitation(paperId, { file_id: fileId, marker_id: marker.id, number }, abort.signal)
@@ -65,7 +71,10 @@ export default function CitationWorkspace({ paperId, fileId, marker, number, onN
         setError('目标 PDF 版本已变化，请重新匹配文献后定位。'); return
       }
       const first = loc.locations[0]
-      pane.current?.locate({ page: first?.page ?? loc.page_start, rects: first?.rects ?? [] })
+      const anchor = { page: first?.page ?? loc.page_start, rects: first?.rects ?? [] }
+      if (onLocateDocument) onLocateDocument(selected, anchor)
+      else pane.current?.locate(anchor)
+      setExpanded(false)
       if (!first) setError('已跳到候选页，未找到精确文本位置；请对照本页原文。')
     } catch (e) { if (mounted.current && generation === locateRequest.current) setError(String(e)) }
     finally { if (mounted.current && generation === locateRequest.current) setLocating(false) }
@@ -85,11 +94,26 @@ export default function CitationWorkspace({ paperId, fileId, marker, number, onN
     finally { if (mounted.current) setUploading(false) }
   }
 
-  return <section className="citation-workspace" aria-label="参考文献工作区">
+  if (onOpenDocument && selected?.paper_file_id && resolution && !expanded) return <section className="citation-compact" aria-label="参考文献工作区">
     <Space wrap>
-      <Typography.Title level={5} style={{ margin: 0 }}>参考文献 [{number}]</Typography.Title>
+      <Typography.Text strong>引用 {marker.label}</Typography.Text>
+      <Button size="small" onClick={onReturn}>返回原引用位置</Button>
+      <Button size="small" onClick={() => setExpanded(true)}>文献与候选（{related?.candidates.length ?? 0}）</Button>
+      <Button size="small" disabled={!related?.candidates.length || locating} onClick={() => {
+        if (related?.candidates[0]) void locate(related.candidates[0].chunk_id)
+      }}>定位首条候选</Button>
+      {busy && <Button size="small" onClick={() => { request.current?.abort(); setBusy(false) }}>取消检索</Button>}
+    </Space>
+    {busy && <Typography.Paragraph type="secondary">正在检索候选段落，下方原文可继续阅读。</Typography.Paragraph>}
+    {!busy && related && related.status !== 'candidates' && <Typography.Paragraph type="secondary">{related.message}</Typography.Paragraph>}
+    {error && <Alert type="warning" title={error} />}
+  </section>
+  return <section className="citation-workspace" aria-label="参考文献工作区">
+    {onOpenDocument && selected?.paper_file_id && <Button size="small" onClick={() => setExpanded(false)}>收起引用详情</Button>}
+    <Space wrap>
+      <Typography.Title level={5} style={{ margin: 0 }}>参考文献 {marker.style === 'author-year' ? marker.label : `[${number}]`}</Typography.Title>
       {marker.numbers.length > 1 && <Select aria-label="引用组中的文献" value={number} onChange={onNumber}
-        options={marker.numbers.map(value => ({ value, label: `[${value}]` }))} />}
+        options={marker.numbers.map(value => ({ value, label: marker.reference_labels?.[value] ?? `[${value}]` }))} />}
       <Button onClick={onReturn}>返回原引用位置</Button>
       <Button size="small" onClick={() => { request.current?.abort(); setBusy(false); setAttempt(v => v + 1) }}>重新匹配</Button>
     </Space>
@@ -136,11 +160,12 @@ export default function CitationWorkspace({ paperId, fileId, marker, number, onN
           <Button size="small" type="link" disabled={locating} onClick={() => void locate(hit.chunk_id)}>
             定位候选 · 第 {hit.page_start}{hit.page_end !== hit.page_start ? `–${hit.page_end}` : ''} 页
           </Button>
+          {onCollect && <Button size="small" onClick={() => onCollect(hit.chunk_id)}>收藏到证据夹</Button>}
           <Typography.Paragraph ellipsis={{ rows: 3, expandable: true }}>{hit.text}</Typography.Paragraph>
         </article>)}
       </div>
-      <DocumentPane key={`${selected.paper_id}:${selected.paper_file_id}`} ref={pane}
-        paperId={selected.paper_id} fileId={selected.paper_file_id} title={selected.title} />
+      {!onOpenDocument && <DocumentPane key={`${selected.paper_id}:${selected.paper_file_id}`} ref={pane}
+        paperId={selected.paper_id} fileId={selected.paper_file_id} title={selected.title} onSelection={onSelection} />}
     </>}
   </section>
 }

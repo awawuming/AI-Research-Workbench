@@ -1,0 +1,2 @@
+# Optional parser; the standard reader and acceptance workflow use PyMuPDF.
+docling>=2.0

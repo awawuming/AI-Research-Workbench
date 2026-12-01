@@ -1,4 +1,4 @@
-import { Alert, App, Button, Input, Select, Space, Tag, Typography } from 'antd'
+import { Alert, App, Button, Collapse, Input, Select, Space, Tag, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { api, CARD_FIELDS, type CardField, type Evidence, type ReadingCard } from './api'
 import AskPanel from './AskPanel'
@@ -43,8 +43,8 @@ export default function ReadingCardPanel({ paperId, onJumpEvidence, onDirtyChang
 
   return <div>
     <Typography.Title level={5}>问答与阅读卡片</Typography.Title>
-    <AskPanel key={paperId} paperId={paperId} onJumpEvidence={onJumpEvidence}
-      onVerifiedAnswer={setVerified} />
+    <Collapse size="small" items={[{ key: 'local', label: '本地问答（可选）', children:
+      <AskPanel key={paperId} paperId={paperId} onJumpEvidence={onJumpEvidence} onVerifiedAnswer={setVerified} /> }]} />
     {error && <Alert type="error" title={error} style={{ marginTop: 12 }} />}
     {!card ? <Typography.Paragraph>正在加载阅读卡片…</Typography.Paragraph> : <>
       <Space wrap style={{ margin: '16px 0' }}>

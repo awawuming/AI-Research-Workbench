@@ -3,7 +3,8 @@
 面向个人研究者的、以证据溯源为第一原则的本地论文研究工作台。
 
 - 规划文档：[`docs/`](docs/)（Phase 0 五份报告 + 最终审计报告）
-- 当前阶段：**P2 论文阅读与检索 + 结构化阅读卡片**（Docling 解析器仍待实测验收）
+- 当前版本：**0.3 · 双 AI 与多论文研究工作区**（保留 science 风格；Docling 为可选解析器）
+- 更新步骤与整体验收清单：[`docs/RELEASE-ACCEPTANCE.md`](docs/RELEASE-ACCEPTANCE.md)
 - 阅读卡片、升级与验证说明：[`docs/READING-CARDS.md`](docs/READING-CARDS.md)
 - 第一阶段引用追踪与双论文阅读：[`docs/CITATION-WORKFLOW.md`](docs/CITATION-WORKFLOW.md)
 
@@ -82,6 +83,12 @@ scripts\run-tests.bat
 - 学习：PDF / 问答 / 卡片并排；个人笔记与 AI 草稿分开保存；按字段绑定证据与复习日期
 - 对比：当前列表选择 2–10 篇论文，对比已保存的个人笔记，导出带论文链接的 Markdown
 - 引用追踪：点击正文编号引用，匹配库内参考文献，在旁栏阅读 PDF、检索及定位相关段落候选；返回时恢复主论文页码、缩放和滚动位置
+- 双 AI：本地 embedding 建索引和检索；远程 OpenAI 兼容接口负责解释、审阅、提问和多论文对比，支持 Chat Completions / Responses
+- 多论文工作区：同页文档标签、固定对照论文、独立视口、参考文献追踪；常见作者年份引用可识别，歧义保留人工确认
+- 研究操作：原生选字浮动工具栏、独立拖拽模式、全文查找、证据夹、笔记修改与 Markdown 导出
+- 分析记录：发送前预览来源片段，流式输出可停止，保存历史与缓存，结果和原文双向定位；API Key 仅存后端
+
+分析 API 默认关闭，可在“模型设置”配置 DeepSeek、OpenCode Console / Go 或自定义兼容接口。Go 套餐主要面向编码代理，论文分析请先核对适用性。可选 Docling 依赖单独安装 `backend/requirements-docling.txt`。
 
 升级后先运行数据库迁移（现有启动脚本会自动执行）；旧 embedding 索引需在论文详情点击“重建索引”。
 引用编号有效只表示指向候选片段，内容支持程度仍需阅读原文确认。

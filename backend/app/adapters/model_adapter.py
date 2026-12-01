@@ -18,6 +18,11 @@ from openai import OpenAI
 CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "providers.yaml"
 
 
+def providers_path():
+    from app.core.config import get_settings
+    return get_settings().providers_file or CONFIG_PATH
+
+
 @dataclass
 class ProviderProfile:
     name: str
@@ -26,6 +31,9 @@ class ProviderProfile:
     model: str
     kind: str = "chat"  # chat | embedding
     timeout: float = 180.0
+    protocol: str = 'chat'
+    use_proxy: bool = False
+    stream: bool = True
 
 
 def _expand(value: str) -> str:
@@ -37,7 +45,7 @@ def _expand(value: str) -> str:
 
 @lru_cache
 def load_profiles() -> dict[str, ProviderProfile]:
-    raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+    raw = yaml.safe_load(providers_path().read_text(encoding="utf-8"))
     profiles: dict[str, ProviderProfile] = {}
     for name, p in (raw.get("providers") or {}).items():
         profiles[name] = ProviderProfile(
@@ -53,7 +61,10 @@ def load_profiles() -> dict[str, ProviderProfile]:
 
 def get_profile(kind: str) -> ProviderProfile:
     """按 kind 取激活 profile（providers.yaml 的 active_chat / active_embedding）。"""
-    raw = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+    if kind == 'analysis':
+        from app.adapters.analysis_config import profile
+        return profile()
+    raw = yaml.safe_load(providers_path().read_text(encoding="utf-8"))
     active = raw.get(f"active_{kind}")
     profiles = load_profiles()
     if active not in profiles:
@@ -76,31 +87,57 @@ def _make_client(profile: ProviderProfile, timeout: float) -> OpenAI:
         base_url=profile.base_url,
         api_key=profile.api_key,
         timeout=timeout,
-        http_client=httpx.Client(trust_env=False, timeout=timeout),
+        max_retries=0,
+        default_headers={'User-Agent': 'AI-Research-Workbench/0.3'},
+        http_client=httpx.Client(trust_env=profile.use_proxy, timeout=timeout),
     )
 
 
 def chat(messages: list[dict], *, kind: str = "chat", model: str | None = None,
          temperature: float = 0.2, timeout: float | None = None) -> str:
     profile = get_profile(kind)
-    client = _make_client(profile, timeout or profile.timeout)
-    resp = client.chat.completions.create(
-        model=model or profile.model, messages=messages, temperature=temperature,
-    )
-    return resp.choices[0].message.content or ""
+    with _make_client(profile, timeout or profile.timeout) as client:
+        if profile.protocol == 'responses':
+            return client.responses.create(model=model or profile.model, input=messages).output_text
+        resp = client.chat.completions.create(model=model or profile.model, messages=messages, temperature=temperature)
+        return resp.choices[0].message.content or ""
 
 
 def chat_stream(messages: list[dict], *, kind: str = "chat", model: str | None = None,
                 temperature: float = 0.2, timeout: float | None = None):
     """流式对话：逐 token 生成器（SSE 问答用）。"""
     profile = get_profile(kind)
-    client = _make_client(profile, timeout or profile.timeout)
-    stream = client.chat.completions.create(
-        model=model or profile.model, messages=messages, temperature=temperature, stream=True,
-    )
-    for chunk in stream:
-        if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
-            yield chunk.choices[0].delta.content
+    yield from stream_profile(profile, messages, model=model)
+
+
+def stream_profile(profile: ProviderProfile, messages: list[dict], *, model=None, session_id: str | None = None):
+    headers = {'x-opencode-session': session_id} if profile.name.startswith('opencode') and session_id else None
+    with _make_client(profile, profile.timeout) as client:
+        if not profile.stream:
+            if profile.protocol == 'responses':
+                yield client.responses.create(model=model or profile.model, input=messages,
+                    max_output_tokens=4096, extra_headers=headers).output_text
+            else:
+                result = client.chat.completions.create(model=model or profile.model, messages=messages,
+                    max_tokens=4096, extra_headers=headers)
+                yield result.choices[0].message.content or ''
+            return
+        if profile.protocol == 'responses':
+            stream = client.responses.create(model=model or profile.model, input=messages,
+                                             max_output_tokens=4096, stream=True, extra_headers=headers)
+            with stream:
+                for event in stream:
+                    if event.type == 'response.output_text.delta':
+                        yield event.delta
+                    elif event.type in ('response.failed', 'response.incomplete'):
+                        raise RuntimeError('分析生成未完成，请重试')
+        else:
+            stream = client.chat.completions.create(model=model or profile.model, messages=messages,
+                max_tokens=4096, stream=True, extra_headers=headers)
+            with stream:
+                for chunk in stream:
+                    if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+                        yield chunk.choices[0].delta.content
 
 
 def embed(texts: list[str], *, kind: str = "embedding", model: str | None = None) -> list[list[float]]:
@@ -111,7 +148,11 @@ def embed(texts: list[str], *, kind: str = "embedding", model: str | None = None
     - 请求失败（503/加载中/瞬时连接问题）→ 对半拆分重试，直到单条仍失败才抛出。
     """
     profile = get_profile(kind)
-    client = _make_client(profile, 300.0)
+    with _make_client(profile, 300.0) as client:
+        return _embed_batches(client, texts, model or profile.model)
+
+
+def _embed_batches(client, texts, model):
     out: list = [None] * len(texts)
     MAX_BATCH, MAX_CHARS = 8, 6000
 
@@ -120,7 +161,7 @@ def embed(texts: list[str], *, kind: str = "embedding", model: str | None = None
             return
         try:
             resp = client.embeddings.create(
-                model=model or profile.model, input=[texts[i] for i in ids])
+                model=model, input=[texts[i] for i in ids])
         except Exception as exc:  # noqa: BLE001
             if len(ids) == 1:
                 raise
@@ -136,7 +177,9 @@ def embed(texts: list[str], *, kind: str = "embedding", model: str | None = None
             do(ids[:mid])
             do(ids[mid:])
             return
-        for i, d in zip(ids, resp.data):
+        if sorted(d.index for d in resp.data) != list(range(len(ids))):
+            raise RuntimeError("embedding 返回的索引或条数不完整")
+        for i, d in zip(ids, sorted(resp.data, key=lambda value: value.index)):
             out[i] = d.embedding
 
     ids: list[int] = []
@@ -167,7 +210,7 @@ def list_ollama_models() -> list[dict]:
     if base is None:
         return []
     try:
-        resp = httpx.get(f"{base}/api/tags", timeout=5.0)
+        resp = httpx.get(f"{base}/api/tags", timeout=5.0, trust_env=False)
         resp.raise_for_status()
     except Exception:  # noqa: BLE001 - 离线时下拉框为空即可
         return []

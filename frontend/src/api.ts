@@ -218,6 +218,58 @@ export const api = {
     handle<CitationPage>(fetch(`${base}/papers/${id}/citations?page=${page}${fileId ? `&file_id=${fileId}` : ''}`, { signal })),
   readerFile: (id: number, signal?: AbortSignal) => handle<{ paper_file_id: number; page_count: number }>(
     fetch(`${base}/papers/${id}/reader-file`, { signal })),
+  analysisSettings: () => handle<AnalysisSettings>(fetch(`${base}/analysis/settings`)),
+  saveAnalysisSettings: (body: AnalysisSettingsInput) => handle<AnalysisSettings>(fetch(`${base}/analysis/settings`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })),
+  checkAnalysis: () => handle<{ ok: boolean; message: string }>(fetch(`${base}/analysis/check`, { method: 'POST' })),
+  analysisPreview: (body: AnalysisRequest, signal?: AbortSignal) => handle<{ sources: AnalysisSource[]; characters: number }>(
+    fetch(`${base}/analysis/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })),
+  analysisHistory: (id: number) => handle<AnalysisResult[]>(fetch(`${base}/papers/${id}/analysis-runs`)),
+  cancelAnalysis: (id: number) => fetch(`${base}/analysis/runs/${id}/cancel`, { method: 'POST' }),
+  analysisExportUrl: (id: number) => `${base}/analysis/runs/${id}.md`,
+  analyze: async (body: AnalysisRequest, cb: {
+    onStart: (run: AnalysisResult & { cached?: boolean }) => void
+    onToken: (token: string) => void
+    onDone: (run: AnalysisResult) => void
+  }, signal?: AbortSignal) => {
+    const response = await fetch(`${base}/analysis/run`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
+    if (!response.ok) { await handle(response); return }
+    if (!response.body) throw new Error('接口没有返回可读内容')
+    const reader = response.body.getReader(), decoder = new TextDecoder()
+    let buffer = '', completed = false
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const events = buffer.split('\n\n'); buffer = events.pop() ?? ''
+        for (const block of events) {
+          const kind = block.split('\n').find(line => line.startsWith('event:'))?.slice(6).trim()
+          const data = JSON.parse(block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n'))
+          if (kind === 'start') cb.onStart(data)
+          else if (kind === 'token') cb.onToken(data.token)
+          else if (kind === 'done') { completed = true; cb.onDone(data) }
+          else if (kind === 'error') throw new Error(data.message)
+        }
+      }
+      if (!completed) throw new Error('分析连接提前结束，请重试；部分内容不作为已完成结论')
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+  },
+  annotations: (id: number) => handle<ResearchAnnotation[]>(fetch(`${base}/papers/${id}/annotations`)),
+  addAnnotation: (id: number, body: { selection?: TextSelection; chunk_id?: number; note?: string }) =>
+    handle<ResearchAnnotation>(fetch(`${base}/papers/${id}/annotations`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })),
+  editAnnotation: (id: number, note: string, revision: number) => handle<ResearchAnnotation>(fetch(`${base}/annotations/${id}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note, revision }),
+  })),
+  deleteAnnotation: (id: number) => handle<{ ok: boolean }>(fetch(`${base}/annotations/${id}`, { method: 'DELETE' })),
+  notesExportUrl: (id: number) => `${base}/papers/${id}/annotations.md`,
+  findInFile: (id: number, fileId: number, query: string, signal?: AbortSignal) =>
+    handle<{ locations: { page: number; rects: PdfRect[] }[] }>(fetch(`${base}/papers/${id}/find-text`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file_id: fileId, query }), signal,
+    })),
   resolveCitation: (id: number, body: CitationRequest, signal?: AbortSignal) =>
     handle<CitationResolution>(fetch(`${base}/papers/${id}/citations/resolve`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
@@ -261,6 +313,7 @@ export interface ComparisonCard extends ReadingCard { title: string; url: string
 export type PdfRect = [number, number, number, number]
 export interface CitationMarker {
   id: string; page: number; label: string; numbers: number[]; rects: PdfRect[]; context: string
+  style?: 'author-year'; reference_labels?: Record<number, string>; ambiguous?: boolean
 }
 export interface BibliographyEntry {
   number: number; text: string; page: number; rects: PdfRect[]; doi: string | null; arxiv_id: string | null
@@ -284,3 +337,27 @@ export interface RelatedPassages {
   candidates: { chunk_id: number; paper_id: number; page_start: number; page_end: number
     text: string; breadcrumb: string; score: number; dist: number | null }[]
 }
+export interface TextSelection { paper_id: number; file_id: number; page: number; text: string }
+export type SelectionAction = 'explain' | 'question' | 'note'
+export type AnalysisMode = 'explain' | 'review' | 'compare' | 'question'
+export interface AnalysisSettingsInput {
+  enabled: boolean; provider: 'deepseek' | 'opencode' | 'opencode-go' | 'custom'
+  base_url: string; model: string; protocol: 'chat' | 'responses'; timeout: number
+  stream: boolean; use_proxy: boolean; api_key?: string; clear_key?: boolean
+}
+export interface AnalysisSettings extends AnalysisSettingsInput {
+  has_api_key: boolean; revision: number; usage_note: string
+  presets: Record<AnalysisSettingsInput['provider'], { base_url: string; model: string; key_env: string }>
+}
+export interface AnalysisRequest { mode: AnalysisMode; paper_ids: number[]; question: string
+  selection?: TextSelection; force?: boolean; document_files?: Record<number, number> }
+export interface AnalysisSource {
+  index: number; paper_id: number; paper_title: string; paper_file_id: number; file_sha256: string
+  page: number; quote: string; rects: PdfRect[]; chunk_id?: number; parsed_document_id?: number
+}
+export interface AnalysisResult {
+  id: number; mode: AnalysisMode; paper_ids: number[]; question: string; status: string
+  provider: string; model: string; answer: string; sources: AnalysisSource[]; error?: string; cached?: boolean
+}
+export interface ResearchAnnotation { id: number; owner_paper_id: number; source_paper_id: number
+  paper_file_id: number; page: number; quote: string; rects: PdfRect[]; note: string; revision: number }
