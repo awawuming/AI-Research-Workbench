@@ -173,3 +173,53 @@ def test_reparse_supersedes_old_version(client, monkeypatch):
     _run_jobs(2)  # parse + index
     doc2 = client.get(f"/api/v1/papers/{pid}/document").json()
     assert doc2["parsed_document_id"] != doc1["parsed_document_id"]
+
+
+def test_search_and_ask_only_use_current_parse(client, monkeypatch):
+    from app.core.db import SessionLocal
+    from app.domain.models import PaperChunk
+    monkeypatch.setattr('app.adapters.model_adapter.embed', fake_embed)
+    monkeypatch.setattr('app.adapters.model_adapter.chat', lambda *a, **kw: 'quilting [1]')
+    response = client.post('/api/v1/papers/import-files',
+        files={'files': ('versions.pdf', make_pdf_bytes('en_sections'), 'application/pdf')},
+        data={'on_duplicate': 'skip'})
+    pid = response.json()['items'][0]['paper_id']
+    _run_jobs(3)
+    old = client.get(f'/api/v1/papers/{pid}/document').json()['parsed_document_id']
+    client.post(f'/api/v1/papers/{pid}/parse'); _run_jobs(2)
+    current = client.get(f'/api/v1/papers/{pid}/document').json()['parsed_document_id']
+    with SessionLocal() as session:
+        current_ids = {c.id for c in session.query(PaperChunk).filter_by(parsed_document_id=current)}
+        old_ids = {c.id for c in session.query(PaperChunk).filter_by(parsed_document_id=old)}
+    result = client.post('/api/v1/search', json={'query': 'quilting', 'paper_id': pid}).json()
+    assert result['results']
+    assert {h['chunk_id'] for h in result['results']} <= current_ids
+    answer = client.post(f'/api/v1/papers/{pid}/ask', json={'question': 'quilting'}).json()
+    assert answer['parsed_document_id'] == current
+    assert answer['evidence'] and not ({e['chunk_id'] for e in answer['evidence']} & old_ids)
+
+
+def test_model_mismatch_requires_reindex(client, monkeypatch):
+    from app.core.db import SessionLocal
+    from app.core.app_settings import KEY_EMBEDDING_MODEL, set_setting
+    from app.domain.models import PaperChunk
+    models = []
+    def embed(texts, model=None):
+        models.append(model)
+        return fake_embed(texts, model)
+    monkeypatch.setattr('app.adapters.model_adapter.embed', embed)
+    response = client.post('/api/v1/papers/import-files',
+        files={'files': ('model.pdf', make_pdf_bytes('en_sections'), 'application/pdf')},
+        data={'on_duplicate': 'skip'})
+    pid = response.json()['items'][0]['paper_id']; _run_jobs(3)
+    with SessionLocal() as session:
+        set_setting(session, KEY_EMBEDDING_MODEL, 'alternate-1024')
+    result = client.post('/api/v1/search', json={'query': 'quilting', 'paper_id': pid})
+    assert result.status_code == 503 and '重新索引' in result.text
+    assert client.post(f'/api/v1/papers/{pid}/reindex').status_code == 200
+    _run_jobs(1)
+    assert client.post('/api/v1/search', json={'query': 'quilting', 'paper_id': pid}).status_code == 200
+    assert models[-1] == 'alternate-1024'
+    with SessionLocal() as session:
+        from app.modules.retrieval.service import embedding_config
+        assert {c.embedding_model for c in session.query(PaperChunk).filter_by(paper_id=pid)} == {embedding_config(session)[1]}

@@ -275,6 +275,20 @@ class PaperChunk(Base):
 
 
 # ---------------------------------------------------------------- settings
+class ReadingCard(Base):
+    """Personal notes and AI drafts remain separate; evidence stores versioned snapshots."""
+    __tablename__ = "reading_card"
+
+    paper_id: Mapped[int] = mapped_column(ForeignKey("paper.id"), primary_key=True)
+    notes: Mapped[dict] = mapped_column(JSON, default=dict)
+    ai_drafts: Mapped[dict] = mapped_column(JSON, default=dict)
+    ai_evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+    evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+    review_date: Mapped[str | None] = mapped_column(String(10))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AppSetting(Base):
     """运行时可调设置（key-value）。当前用于 chat_model / embedding_model 的激活值。"""
 

@@ -83,7 +83,8 @@ export const api = {
     })),
   deletePaper: (id: number) => handle<{ ok: boolean }>(fetch(`${base}/papers/${id}`, { method: 'DELETE' })),
   restorePaper: (id: number) => handle<{ ok: boolean }>(fetch(`${base}/papers/${id}/restore`, { method: 'POST' })),
-  paperFileUrl: (id: number) => `${base}/papers/${id}/file`,
+  paperFileUrl: (id: number, fileId?: number) => fileId
+    ? `${base}/papers/${id}/files/${fileId}` : `${base}/papers/${id}/file`,
 
   importFiles: (files: File[], onDuplicate: string, paperId?: number) => {
     const fd = new FormData()
@@ -153,10 +154,11 @@ export const api = {
       })),
   // SSE 流式问答：先收 evidence 事件，再逐 token
   askPaperStream: (id: number, question: string, cb: {
-    onEvidence: (ev: { evidence?: Evidence[]; parsed_document_id?: number | null; answer_override?: string }) => void
+    onEvidence: (ev: { evidence?: Evidence[]; candidate_evidence?: Evidence[]; citation_status?: string; parsed_document_id?: number | null; answer_override?: string }) => void
     onToken: (token: string) => void
     onError: (message: string) => void
-  }) => fetch(`${base}/papers/${id}/ask/stream`, {
+  }, signal?: AbortSignal) => fetch(`${base}/papers/${id}/ask/stream`, {
+    signal,
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question }),
   }).then(async (resp) => {
@@ -187,7 +189,7 @@ export const api = {
     }
   }),
   locateChunk: (paperId: number, chunkId: number) => handle<{
-    chunk_id: number; page_start: number; breadcrumb: string; quote: string
+    chunk_id: number; page_start: number; paper_file_id: number; breadcrumb: string; quote: string
     locations: { page: number; rects: [number, number, number, number][] }[]
   }>(fetch(`${base}/papers/${paperId}/chunks/${chunkId}/locate`)),
   search: (query: string, opts?: { paper_id?: number; topic_id?: number; top_k?: number }) =>
@@ -197,6 +199,21 @@ export const api = {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, ...opts }),
       })),
+
+  getReadingCard: (id: number) => handle<ReadingCard>(fetch(`${base}/papers/${id}/reading-card`)),
+  saveReadingCard: (id: number, card: ReadingCard) => handle<ReadingCard>(fetch(`${base}/papers/${id}/reading-card`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notes: card.notes, ai_drafts: card.ai_drafts,
+      ai_evidence: Object.fromEntries(Object.entries(card.ai_evidence).map(([key, refs]) => [key,
+        refs.map(r => ({ index: r.index, chunk_id: r.chunk_id }))])),
+      evidence: Object.fromEntries(Object.entries(card.evidence).map(([key, refs]) => [key, refs.map(r => r.chunk_id)])),
+      review_date: card.review_date, revision: card.revision }),
+  })),
+  readingCardExportUrl: (id: number) => `${base}/papers/${id}/reading-card.md`,
+  compareCards: (ids: number[]) => handle<{ items: ComparisonCard[] }>(fetch(
+    `${base}/reading-cards/compare?${ids.map(id => `paper_ids=${id}`).join('&')}`)),
+  comparisonExportUrl: (ids: number[]) => `${base}/reading-cards/compare.md?${ids.map(id => `paper_ids=${id}`).join('&')}`,
+  reindexPaper: (id: number) => handle<{ job_id: number }>(fetch(`${base}/papers/${id}/reindex`, { method: 'POST' })),
 
   // ---- 模型选择 ----
   listModels: () => handle<{
@@ -209,3 +226,22 @@ export const api = {
       body: JSON.stringify({ kind, model }),
     })),
 }
+
+export const CARD_FIELDS = {
+  problem: '解决的问题', method: '核心方法', objective: '学习目标与损失',
+  shapes: '张量形状与公式', experiment: '关键实验证据', limitations: '局限',
+  questions: '待查问题', retelling: '我的复述',
+} as const
+export type CardField = keyof typeof CARD_FIELDS
+export interface CardEvidence {
+  chunk_id: number; parsed_document_id?: number; paper_file_id?: number
+  page_start: number; page_end: number; breadcrumb: string; quote: string
+}
+export interface ReadingCard {
+  paper_id: number; notes: Partial<Record<CardField, string>>
+  ai_drafts: Partial<Record<CardField, string>>
+  ai_evidence: Partial<Record<CardField, (CardEvidence & { index: number })[]>>
+  evidence: Partial<Record<CardField, CardEvidence[]>>
+  review_date: string | null; revision: number; updated_at?: string | null
+}
+export interface ComparisonCard extends ReadingCard { title: string; url: string }

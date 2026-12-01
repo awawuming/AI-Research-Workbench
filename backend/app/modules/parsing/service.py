@@ -58,7 +58,7 @@ def run_parse_job(session: Session, job, progress) -> None:
     # 旧版本让位（同管线旧版让位；切换管线时新版直接接管 active）
     olds = session.scalars(
         select(ParsedDocument).where(
-            ParsedDocument.paper_file_id == pf.id, ParsedDocument.is_active.is_(True)
+            ParsedDocument.paper_id == paper.id, ParsedDocument.is_active.is_(True)
         )
     ).all()
     for old in olds:
@@ -111,6 +111,10 @@ def run_parse_job(session: Session, job, progress) -> None:
 def get_active_document(session: Session, paper_id: int) -> ParsedDocument | None:
     return (
         session.query(ParsedDocument)
-        .filter(ParsedDocument.paper_id == paper_id, ParsedDocument.is_active.is_(True))
+        .join(DocumentVersion, (DocumentVersion.paper_file_id == ParsedDocument.paper_file_id)
+              & (DocumentVersion.paper_id == ParsedDocument.paper_id))
+        .filter(ParsedDocument.paper_id == paper_id, ParsedDocument.is_active.is_(True),
+                DocumentVersion.is_current.is_(True))
+        .order_by(ParsedDocument.id.desc())
         .first()
     )
