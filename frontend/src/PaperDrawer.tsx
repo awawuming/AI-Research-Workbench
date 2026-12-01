@@ -66,7 +66,9 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
   }
 
   useEffect(() => { load().catch((e) => message.error(String(e))) }, [paperId]) // eslint-disable-line
-  useEffect(() => { api.listTopics().then(setAllTopics) }, [paperId]) // eslint-disable-line
+  useEffect(() => {
+    api.listTopics().then(setAllTopics).catch((e) => message.error(String(e)))
+  }, [paperId, message]) // eslint-disable-line
 
   if (!detail || detail.id !== paperId) return <Drawer open={paperId != null} onClose={onClose} width={640}><Typography.Text type="secondary">加载中…</Typography.Text></Drawer>
 

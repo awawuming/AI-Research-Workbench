@@ -190,6 +190,11 @@ body {
 }
 .reading-workspace { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 20px; }
 .reading-original, .reading-notes { min-width: 0; max-height: 78vh; overflow: auto; }
+/* 阅读区必须始终可选。antd 6 给 `.ant-modal.ant-zoom-appear` 设了 user-select: none（避免
+   mousePosition 缩放 bug）；一旦 Modal 的进入动画状态机没走完，这个类会永久残留，
+   user-select: none 就会继承给整个阅读器，浏览器从此不允许产生任何选区——选字、双击选词
+   全部失效，而且不会自愈。这里在内容层显式声明，不依赖动画状态机是否收尾。 */
+.reading-original, .reading-notes { user-select: text; -webkit-user-select: text; }
 .reading-notes { padding: 0 12px 20px; }
 .document-pane { min-width: 0; }
 .document-title { display: block; font-family: Georgia, 'Times New Roman', serif; margin-bottom: 10px; }

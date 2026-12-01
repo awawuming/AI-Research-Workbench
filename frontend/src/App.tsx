@@ -147,7 +147,9 @@ function TopicsModal({ open, onClose, onChanged }: { open: boolean; onClose: () 
   const [topics, setTopics] = useState<{ id: number; name: string }[]>([])
   const [name, setName] = useState('')
 
-  const load = useCallback(() => { api.listTopics().then(setTopics) }, [])
+  const load = useCallback(() => {
+    api.listTopics().then(setTopics).catch((e) => message.error(String(e)))
+  }, [message])
   useEffect(() => { if (open) load() }, [open, load])
 
   const create = async () => {
@@ -215,7 +217,7 @@ function SearchModal({ open, onClose, onOpenPaper }: {
   )
 }
 
-export default function App() {
+function AppInner() {
   const { message } = AntApp.useApp()
   const [papers, setPapers] = useState<Paper[]>([])
   const [total, setTotal] = useState(0)
@@ -256,7 +258,9 @@ export default function App() {
       .catch((e) => { if (active) message.error(String(e)) })
     return () => { active = false }
   }, [q, topicId, status, page, message])
-  useEffect(() => { api.listTopics().then(setTopics) }, [topicsOpen])
+  useEffect(() => {
+    api.listTopics().then(setTopics).catch((e) => message.error(String(e)))
+  }, [topicsOpen, message])
 
   const columns: ColumnsType<Paper> = useMemo(() => [
     {
@@ -297,7 +301,7 @@ export default function App() {
   ], [load])
 
   return (
-    <AntApp>
+    <>
       <header className="masthead">
         <div className="masthead-inner">
           <div>
@@ -356,7 +360,7 @@ export default function App() {
           <ImportPanel onDone={() => { load(); setJobTrigger((x) => x + 1) }} />
         </Drawer>
         <TopicsModal open={topicsOpen} onClose={() => setTopicsOpen(false)}
-          onChanged={() => { load(); api.listTopics().then(setTopics) }} />
+          onChanged={() => { load(); api.listTopics().then(setTopics).catch((e) => message.error(String(e))) }} />
         <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)}
           onOpenPaper={(pid) => setDetailId(pid)} />
         <ComparisonPanel open={compareOpen} onClose={() => setCompareOpen(false)} papers={papers} />
@@ -373,6 +377,16 @@ export default function App() {
           )}
         </Suspense>
       </div>
+    </>
+  )
+}
+
+// antd 的 App 组件既是 context provider 又是 DOM 容器：useApp() 必须在 <AntApp> 的子树内调用，
+// 否则拿到的是 context 默认值 {message:{}}，message.error 为 undefined，后端一报错前端就崩在错误处理上。
+export default function App() {
+  return (
+    <AntApp>
+      <AppInner />
     </AntApp>
   )
 }

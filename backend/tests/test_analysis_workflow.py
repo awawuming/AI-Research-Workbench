@@ -1,5 +1,6 @@
 import json
 import stat
+import sys
 
 import pytest
 
@@ -34,7 +35,11 @@ def test_settings_do_not_return_or_reuse_keys_for_changed_endpoint(client):
     response = configure(client)
     assert response.json()['has_api_key'] is True and 'test-private-key' not in response.text
     assert '_api_key' not in client.get('/api/v1/analysis/settings').json()
-    assert stat.S_IMODE(analysis_config.config_path().stat().st_mode) == 0o600
+    # POSIX 上配置文件必须是 0600（只有属主可读写）。Windows 的 os.chmod 只支持只读位，
+    # 拿不到 0600 语义，强行断言只会得到一个永远失败的平台相关测试，所以这里跳过断言。
+    if sys.platform != 'win32':
+        assert stat.S_IMODE(analysis_config.config_path().stat().st_mode) == 0o600
+    assert stat.S_IMODE(analysis_config.config_path().stat().st_mode) & stat.S_IRUSR
     changed = client.put('/api/v1/analysis/settings', json={
         'enabled': False, 'provider': 'custom', 'base_url': 'http://127.0.0.1:9998/v1',
         'model': 'another', 'protocol': 'chat', 'timeout': 30, 'stream': True, 'use_proxy': False})
