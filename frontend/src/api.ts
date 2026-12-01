@@ -214,6 +214,18 @@ export const api = {
     `${base}/reading-cards/compare?${ids.map(id => `paper_ids=${id}`).join('&')}`)),
   comparisonExportUrl: (ids: number[]) => `${base}/reading-cards/compare.md?${ids.map(id => `paper_ids=${id}`).join('&')}`,
   reindexPaper: (id: number) => handle<{ job_id: number }>(fetch(`${base}/papers/${id}/reindex`, { method: 'POST' })),
+  citationPage: (id: number, page: number, fileId?: number, signal?: AbortSignal) =>
+    handle<CitationPage>(fetch(`${base}/papers/${id}/citations?page=${page}${fileId ? `&file_id=${fileId}` : ''}`, { signal })),
+  readerFile: (id: number, signal?: AbortSignal) => handle<{ paper_file_id: number; page_count: number }>(
+    fetch(`${base}/papers/${id}/reader-file`, { signal })),
+  resolveCitation: (id: number, body: CitationRequest, signal?: AbortSignal) =>
+    handle<CitationResolution>(fetch(`${base}/papers/${id}/citations/resolve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+    })),
+  relatedCitation: (id: number, body: CitationRequest & { target_paper_id: number; target_file_id: number }, signal?: AbortSignal) =>
+    handle<RelatedPassages>(fetch(`${base}/papers/${id}/citations/related`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+    })),
 
   // ---- 模型选择 ----
   listModels: () => handle<{
@@ -245,3 +257,30 @@ export interface ReadingCard {
   review_date: string | null; revision: number; updated_at?: string | null
 }
 export interface ComparisonCard extends ReadingCard { title: string; url: string }
+
+export type PdfRect = [number, number, number, number]
+export interface CitationMarker {
+  id: string; page: number; label: string; numbers: number[]; rects: PdfRect[]; context: string
+}
+export interface BibliographyEntry {
+  number: number; text: string; page: number; rects: PdfRect[]; doi: string | null; arxiv_id: string | null
+}
+export interface CitationPage {
+  paper_file_id: number; page_count: number; markers: CitationMarker[]
+  references: BibliographyEntry[]; warnings: string[]
+}
+export interface CitationRequest { file_id: number; marker_id: string; number: number }
+export interface CitationMatch {
+  paper_id: number; paper_file_id: number | null; title: string; basis: 'doi' | 'arxiv' | 'title'; url: string | null
+}
+export interface CitationResolution {
+  source_paper_id: number; source_file_id: number; marker: CitationMarker; number: number
+  reference: BibliographyEntry | null; status: 'matched' | 'confirm' | 'missing' | 'unresolved'
+  message: string; matches: CitationMatch[]
+}
+export interface RelatedPassages {
+  status: 'candidates' | 'not_found' | 'not_parsed' | 'unavailable' | 'version_changed'; message: string
+  parsed_document_id?: number
+  candidates: { chunk_id: number; paper_id: number; page_start: number; page_end: number
+    text: string; breadcrumb: string; score: number; dist: number | null }[]
+}
