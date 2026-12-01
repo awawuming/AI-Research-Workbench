@@ -4,7 +4,7 @@ import {
   Space, Tag, Tooltip, Typography, App as AntApp,
 } from 'antd'
 import { FileTextOutlined, ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type PaperDetail, type ProvenanceEntry } from './api'
 import AskPanel from './AskPanel'
 import type { Highlight } from './PdfReader'
@@ -35,12 +35,15 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
   const [saving, setSaving] = useState(false)
   const [allTopics, setAllTopics] = useState<{ id: number; name: string }[]>([])
   const [docInfo, setDocInfo] = useState<Awaited<ReturnType<typeof api.getDocument>> | null>(null)
+  const currentPaper = useRef(paperId)
+  useEffect(() => { currentPaper.current = paperId }, [paperId])
 
   const load = async () => {
     if (paperId == null) return
-    const d = await api.getPaper(paperId)
+    const [d, document] = await Promise.all([api.getPaper(paperId), api.getDocument(paperId).catch(() => null)])
+    if (currentPaper.current !== paperId) return
     setDetail(d)
-    setDocInfo(await api.getDocument(paperId).catch(() => null))
+    setDocInfo(document)
     form.setFieldsValue({
       title: d.metadata_row?.title ?? '',
       year: d.metadata_row?.year,
@@ -65,7 +68,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
   useEffect(() => { load().catch((e) => message.error(String(e))) }, [paperId]) // eslint-disable-line
   useEffect(() => { api.listTopics().then(setAllTopics) }, [paperId]) // eslint-disable-line
 
-  if (!detail) return <Drawer open={paperId != null} onClose={onClose} width={640}><Typography.Text type="secondary">加载中…</Typography.Text></Drawer>
+  if (!detail || detail.id !== paperId) return <Drawer open={paperId != null} onClose={onClose} width={640}><Typography.Text type="secondary">加载中…</Typography.Text></Drawer>
 
   const meta = detail.metadata_row
   const locked = new Set(meta?.locked_fields ?? [])
@@ -132,7 +135,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
             }} />
           </Tooltip>
           <Tooltip title="阅读 PDF（支持证据高亮）">
-            <Button type="primary" ghost onClick={() => {
+            <Button aria-label="阅读原文" type="primary" ghost onClick={() => {
               if (!detail.has_file) { message.warning('该论文没有 PDF 文件'); return }
               onOpenReader(detail.id, null)
             }}>阅读</Button>
@@ -172,7 +175,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
 
       <div className="section-label">Topics · 主题</div>
       <Select mode="multiple" style={{ width: '100%', marginBottom: 16 }}
-        placeholder="加入主题（工作流 2/3/4 的组织载体）"
+        placeholder="加入研究主题，如视觉表征学习"
         value={detail.topics.map((t) => t.id)}
         options={allTopics.map((t) => ({ value: t.id, label: t.name }))}
         onChange={(ids) => {
@@ -197,23 +200,19 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
         </div>
       )}
       <Form form={form} layout="vertical">
-        <Form.Item label={<span>标题 <ProvenanceTag prov={meta?.field_provenance?.title} />{locked.has('title') && <Tag color="gold">已锁定</Tag>}</span>}>
-          <Input name="title" value={form.getFieldValue('title')} disabled={locked.has('title')}
-            onChange={(e) => form.setFieldValue('title', e.target.value)} />
+        <Form.Item name="title" label={<span>标题 <ProvenanceTag prov={meta?.field_provenance?.title} />{locked.has('title') && <Tag color="gold">外部更新已锁定</Tag>}</span>}>
+          <Input />
         </Form.Item>
         <Space size="large" style={{ display: 'flex' }}>
-          <Form.Item label={<span>年份 <ProvenanceTag prov={meta?.field_provenance?.year} /></span>}>
-            <InputNumber min={1000} max={2100} value={form.getFieldValue('year')}
-              onChange={(v) => form.setFieldValue('year', v)} />
+          <Form.Item name="year" label={<span>年份 <ProvenanceTag prov={meta?.field_provenance?.year} /></span>}>
+            <InputNumber min={1000} max={2100} />
           </Form.Item>
-          <Form.Item label={<span>期刊/会议 <ProvenanceTag prov={meta?.field_provenance?.venue} /></span>}>
-            <Input style={{ width: 300 }} value={form.getFieldValue('venue')}
-              onChange={(e) => form.setFieldValue('venue', e.target.value)} />
+          <Form.Item name="venue" label={<span>期刊/会议 <ProvenanceTag prov={meta?.field_provenance?.venue} /></span>}>
+            <Input style={{ width: 300 }} />
           </Form.Item>
         </Space>
-        <Form.Item label={<span>摘要 <ProvenanceTag prov={meta?.field_provenance?.abstract} /></span>}>
-          <Input.TextArea rows={3} value={form.getFieldValue('abstract')}
-            onChange={(e) => form.setFieldValue('abstract', e.target.value)} />
+        <Form.Item name="abstract" label={<span>摘要 <ProvenanceTag prov={meta?.field_provenance?.abstract} /></span>}>
+          <Input.TextArea rows={3} />
         </Form.Item>
         <Button type="primary" onClick={saveManual} loading={saving}>保存人工修正</Button>
       </Form>
@@ -233,7 +232,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
       <div style={{ marginBottom: 10 }}>
         {docInfo?.parsed ? (
           <Tag color={docInfo.quality === 'high' ? 'green' : 'orange'}>
-            {docInfo.pipeline} · {docInfo.quality} · {docInfo.chunk_count} 块
+            解析完成 · {docInfo.quality === 'high' ? '版式清晰' : '版式需核对'} · {docInfo.chunk_count} 段
           </Tag>
         ) : (
           <Tag>未解析（点上方文件图标按钮解析）</Tag>

@@ -11,6 +11,10 @@ MARKER = re.compile(r"\[(\d{1,4}(?:\s*[,，;；–—-]\s*\d{1,4})*)\]")
 ENTRY = re.compile(r"^\s*(?:\[(\d{1,4})\]\s*|(\d{1,4})[.)]\s+)(.*)$")
 HEADING = re.compile(r"^(?:\d+[.\s]+)?(?:references|bibliography|参考文献)\s*$", re.I)
 STOP = re.compile(r"^(?:appendix|supplementary material|附录)(?:\s|$)", re.I)
+AUTHOR_GROUP = re.compile(r'\([^()]{2,160}\b(?:19|20)\d{2}[a-z]?[^()]{0,40}\)')
+AUTHOR_NARRATIVE = re.compile(r"[A-Z][A-Za-z’'-]+(?:\s+et\s+al\.?|\s+and\s+[A-Z][A-Za-z’'-]+)?\s*\((?:19|20)\d{2}[a-z]?\)")
+AUTHOR_QUERY = re.compile(r"([A-Z][A-Za-z’'-]+)(?:\s+(?:et\s+al\.?|and\s+[A-Z][A-Za-z’'-]+))?\s*,?\s*\(?((?:19|20)\d{2}[a-z]?)")
+AUTHOR_ENTRY = re.compile(r"^[A-Z][A-Za-z’'-]+(?:,|\s+[A-Z](?:\.|[a-z]))")
 
 
 def expand_numbers(value: str) -> list[int]:
@@ -79,6 +83,11 @@ def _extract(path: str, sha256: str) -> dict:
                             current = {'number': int(entry.group(1) or entry.group(2)), 'text': text,
                                        'page': pno + 1, 'rects': [normalized_rect(page, line['bbox'])]}
                             entries.append(current)
+                        elif ((li == 0 or current is None) and AUTHOR_ENTRY.match(text)
+                              and re.search(r'\b(?:19|20)\d{2}[a-z]?\b', paragraph)):
+                            current = {'number': 0, 'style': 'author-year', 'text': text,
+                                       'page': pno + 1, 'rects': [normalized_rect(page, line['bbox'])]}
+                            entries.append(current)
                         elif current and text and not text.isdigit() and len(current['text']) < 8000:
                             current['text'] += '\n' + text
                         continue
@@ -99,8 +108,38 @@ def _extract(path: str, sha256: str) -> dict:
                                             'label': match.group(), 'numbers': numbers,
                                             'rects': [normalized_rect(page, r) for r in chosen],
                                             'context': paragraph[start:end]})
+                    for ai, match in enumerate(list(AUTHOR_GROUP.finditer(text)) + list(AUTHOR_NARRATIVE.finditer(text))):
+                        queries = AUTHOR_QUERY.findall(match.group())
+                        if not queries:
+                            continue
+                        hits = page.search_for(match.group(), clip=pymupdf.Rect(line['bbox']))
+                        if hits:
+                            markers.append({'id': f'{pno + 1}:{bi}:{li}:a{ai}', 'page': pno + 1,
+                                'label': match.group(), 'numbers': [], 'style': 'author-year', '_queries': queries,
+                                'rects': [normalized_rect(page, hits[0])], 'context': paragraph[:2400]})
+        used = {e['number'] for e in entries if e['number']}
+        next_number = 1
+        for entry in entries:
+            if not entry['number']:
+                while next_number in used:
+                    next_number += 1
+                entry['number'] = next_number; used.add(next_number)
+        for marker in markers:
+            if '_queries' not in marker:
+                continue
+            labels = {}; ambiguous = False
+            for author, year in marker.pop('_queries'):
+                matches = [entry for entry in entries
+                    if re.search(r'\b' + re.escape(author) + r'\b', entry['text'][:180], re.I)
+                    and re.search(r'\b' + re.escape(year) + r'\b', entry['text'])]
+                ambiguous = ambiguous or len(matches) > 1
+                for entry in matches:
+                    labels[entry['number']] = entry['text'].replace('\n', ' ')[:100]
+            marker['numbers'] = list(labels)
+            marker['reference_labels'] = labels
+            marker['ambiguous'] = ambiguous
         if not entries:
-            warnings.append('未识别到编号参考文献列表；本阶段支持 [1]、[1,2]、[1–3]，作者—年份格式暂未支持。')
+            warnings.append('未识别到参考文献列表；支持数字编号及常见作者—年份格式，复杂排版需人工核对。')
         duplicates = {e['number'] for e in entries if sum(x['number'] == e['number'] for x in entries) > 1}
         if duplicates:
             warnings.append('参考文献编号重复，需要人工核对，系统不会自动选择重复条目。')

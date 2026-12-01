@@ -197,6 +197,19 @@ body {
 .document-stage { justify-content: flex-start; position: relative; max-height: 65vh; min-height: 280px; }
 .document-stage .reader-page-wrap { margin-inline: auto; background: #fff; box-shadow: 0 1px 5px #0002; }
 .document-stage:focus-visible { outline: 2px solid #a47c32; outline-offset: 2px; }
+.selection-toolbar { position: fixed; z-index: 2200; padding: 7px; border: 1px solid #c4b695; background: #fffdf8; box-shadow: 0 4px 18px #30261733; border-radius: 6px; max-width: calc(100vw - 24px); }
+.pan-mode, .pan-mode .textLayer, .pan-mode .textLayer span { cursor: grab; user-select: none; }
+.pan-mode:active { cursor: grabbing; }
+.pan-mode .citation-marker { pointer-events: none; }
+.workspace-tools { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid #d5cebe; padding-bottom: 12px; margin-bottom: 16px; }
+.reading-workspace.three-documents { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+.pinned-paper { min-width: 0; max-height: 78vh; overflow: auto; border-left: 1px solid #d5cebe; padding-left: 12px; }
+.analysis-answer { white-space: pre-wrap; line-height: 1.8; font-size: 14px; margin-top: 14px; }
+.source-snippet { padding: 12px 0; border-bottom: 1px solid #ded8cb; }
+.source-snippet .ant-btn { white-space: normal; height: auto; text-align: left; }
+.personal-note { white-space: pre-wrap; color: #353a30; }
+@media (max-width: 1250px) { .reading-workspace.three-documents { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pinned-paper { grid-column: 1 / -1; } }
+@media (max-width: 1000px) { .reading-workspace, .reading-workspace.three-documents { grid-template-columns: minmax(0, 1fr); } .pinned-paper { grid-column: auto; } }
 .citation-marker { position: absolute; z-index: 4; margin: 0; padding: 0; min-width: 8px; min-height: 10px; border: 0; background: transparent; cursor: pointer; border-radius: 2px; }
 .citation-marker:hover, .citation-marker:focus-visible { background: #c48b252b; outline: 2px solid #a47c32; outline-offset: 2px; }
 .citation-help { font-size: 12px; min-height: 18px; }

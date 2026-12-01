@@ -110,7 +110,14 @@ rem ---- [5/6] DB migration ----
 echo [5/6] Running DB migration ...
 cd backend
 set PYTHONPATH=.
-.venv\Scripts\python.exe -m alembic upgrade head >nul 2>&1
+.venv\Scripts\python.exe -m alembic upgrade head
+if errorlevel 1 (
+  echo   [!] Database migration failed. Services were not started.
+  echo   [!] Review the error above and keep your existing data for recovery.
+  cd ..
+  pause
+  exit /b 1
+)
 cd ..
 
 rem ---- [6/6] Start backend + frontend in own windows ----

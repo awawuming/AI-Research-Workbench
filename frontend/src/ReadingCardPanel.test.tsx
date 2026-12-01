@@ -33,6 +33,7 @@ describe('reading cards preserve user work', () => {
     mount()
     const note = await screen.findByPlaceholderText('用自己的话解释方法、证据和疑问')
     await user.type(note, 'My explanation')
+    await user.click(screen.getByText('本地问答（可选）'))
     await user.click(screen.getByText('模拟已校验引用的回答'))
     await user.click(screen.getByText('将本次有效引用回答存为本栏草稿'))
     expect((note as HTMLTextAreaElement).value).toBe('My explanation')

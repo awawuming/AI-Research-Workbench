@@ -12,6 +12,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { api, type ImportReport, type Job, type Paper } from './api'
 import PaperDrawer from './PaperDrawer'
 import ComparisonPanel from './ComparisonPanel'
+import ModelSettings from './ModelSettings'
 
 const PdfReader = lazy(() => import('./PdfReader'))
 import type { Highlight } from './PdfReader'
@@ -63,7 +64,7 @@ function ImportPanel({ onDone }: { onDone: () => void }) {
         customRequest={({ file }) => uploadFiles([file as File])} disabled={busy}>
         <p className="ant-upload-drag-icon"><CloudUploadOutlined /></p>
         <p className="ant-upload-text">拖入 PDF / 点击选择（支持整个文件夹）</p>
-        <p className="ant-upload-hint">按内容 sha256 精确去重；导入后自动运行元数据任务</p>
+        <p className="ant-upload-hint">按文件内容去重；导入后自动整理文献信息</p>
       </Upload.Dragger>
       <Space.Compact style={{ width: '100%', marginTop: 12 }}>
         <Input placeholder="粘贴 DOI / arXiv ID / 链接（如 10.1000/xxx 或 arxiv.org/abs/1706.03762）"
@@ -228,6 +229,7 @@ export default function App() {
   const [topicsOpen, setTopicsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [compareOpen, setCompareOpen] = useState(false)
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false)
   const [reader, setReader] = useState<{ paperId: number; highlight: Highlight | null } | null>(null)
   const [jobTrigger, setJobTrigger] = useState(0)
   const [modelsInfo, setModelsInfo] = useState<{
@@ -302,14 +304,14 @@ export default function App() {
             <div className="masthead-brand">
               AI Research <span className="accent">Workbench</span>
             </div>
-            <div className="masthead-sub">Personal Research · Paper Analysis · Evidence First</div>
+            <div className="masthead-sub">Research Library · Paper Analysis · Evidence First</div>
           </div>
           <div className="masthead-actions">
             <Tooltip title={modelsInfo?.ollama_online
-              ? `问答用本地模型（embedding 固定 ${modelsInfo.embedding_model}）`
+              ? `可选本地问答；embedding 检索模型为 ${modelsInfo.embedding_model}`
               : 'Ollama 未在线——启动 Ollama 后刷新可选模型'}>
               <Select size="small" style={{ width: 180 }} value={modelsInfo?.active_chat_model}
-                placeholder="问答模型" loading={!modelsInfo}
+                placeholder="本地问答（可选）" loading={!modelsInfo}
                 status={modelsInfo && !modelsInfo.ollama_online ? 'warning' : undefined}
                 options={(modelsInfo?.chat_models ?? []).map((m) => ({ value: m, label: m }))}
                 onChange={async (m) => {
@@ -321,6 +323,7 @@ export default function App() {
                 }} />
             </Tooltip>
             <JobBadge trigger={jobTrigger} />
+            <Button onClick={() => setModelSettingsOpen(true)}>分析 API 设置</Button>
             <Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setImportOpen(true)}>导入论文</Button>
           </div>
         </div>
@@ -357,6 +360,7 @@ export default function App() {
         <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)}
           onOpenPaper={(pid) => setDetailId(pid)} />
         <ComparisonPanel open={compareOpen} onClose={() => setCompareOpen(false)} papers={papers} />
+        <ModelSettings open={modelSettingsOpen} onClose={() => setModelSettingsOpen(false)} />
         <PaperDrawer paperId={detailId} onClose={() => setDetailId(null)}
           onChanged={() => { load(); setJobTrigger((x) => x + 1) }}
           onOpenReader={(pid, hl) => setReader({ paperId: pid, highlight: hl })} />
@@ -365,7 +369,7 @@ export default function App() {
           {reader && (
             <PdfReader key={`${reader.paperId}:${reader.highlight?.page ?? 'none'}`}
               paperId={reader.paperId} open
-              onClose={() => setReader(null)} highlight={reader.highlight} />
+              onClose={() => setReader(null)} highlight={reader.highlight} onOpenSettings={() => setModelSettingsOpen(true)} />
           )}
         </Suspense>
       </div>

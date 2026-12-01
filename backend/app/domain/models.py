@@ -301,6 +301,40 @@ class AppSetting(Base):
     )
 
 
+class AnalysisRun(Base):
+    __tablename__ = 'analysis_run'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    primary_paper_id: Mapped[int] = mapped_column(ForeignKey('paper.id'), index=True)
+    paper_ids: Mapped[list] = mapped_column(JSON, default=list)
+    mode: Mapped[str] = mapped_column(String(24))
+    question: Mapped[str] = mapped_column(Text, default='')
+    cache_key: Mapped[str] = mapped_column(String(64), index=True)
+    provider: Mapped[str] = mapped_column(String(100))
+    model: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(32), default='running')
+    answer: Mapped[str] = mapped_column(Text, default='')
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ResearchAnnotation(Base):
+    __tablename__ = 'research_annotation'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_paper_id: Mapped[int] = mapped_column(ForeignKey('paper.id'), index=True)
+    source_paper_id: Mapped[int] = mapped_column(ForeignKey('paper.id'))
+    paper_file_id: Mapped[int] = mapped_column(ForeignKey('paper_file.id'))
+    page: Mapped[int] = mapped_column(Integer)
+    quote: Mapped[str] = mapped_column(Text)
+    rects: Mapped[list] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(Text, default='')
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 # ---------------------------------------------------------------- jobs
 class ProcessingJob(Base):
     """后台任务：DB 队列 + 审计日志双重身份（ARCHITECTURE §3.1）。"""

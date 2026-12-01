@@ -20,8 +20,12 @@ vi.mock('./DocumentPane', () => ({ default: forwardRef(({ title, onCitation }: {
     </button>)}</section>
 }) }))
 vi.mock('./ReadingCardPanel', () => ({ default: () => <input aria-label="个人笔记" /> }))
+vi.mock('./AnalysisPanel', () => ({ default: () => <div>分析面板</div> }))
+vi.mock('./ModelSettings', () => ({ default: () => null }))
+vi.mock('./AnnotationsPanel', () => ({ default: () => <div>证据夹</div> }))
 vi.mock('./api', async original => ({ ...await original<typeof import('./api')>(), api: {
   resolveCitation: vi.fn(), relatedCitation: vi.fn(), locateChunk: vi.fn(), citationPage: vi.fn(),
+  listPapers: vi.fn().mockResolvedValue({ items: [] }),
 } }))
 
 function resolved(number = 1, status: 'matched' | 'confirm' = 'matched'): CitationResolution {
@@ -45,6 +49,7 @@ beforeEach(() => {
 describe('citation reading workflow', () => {
   it('opens a reference alongside the mounted source and restores the original viewport', async () => {
     const user = userEvent.setup(); mount()
+    await user.click(screen.getByRole('tab', { name: '阅读卡片' }))
     await user.type(screen.getByRole('textbox', { name: '个人笔记' }), 'Keep my draft')
     await user.click(screen.getByText('正文引用1'))
     await screen.findByRole('region', { name: 'Reference 1' })
@@ -52,7 +57,7 @@ describe('citation reading workflow', () => {
     expect(screen.getByRole('region', { name: '主论文' })).toBeTruthy()
     await user.click(screen.getByText('返回原引用位置'))
     expect(spies.restore).toHaveBeenCalledWith({ page: 3, zoom: 1.25, scrollTop: 321, scrollLeft: 12 })
-    await user.click(screen.getByRole('tab', { name: '我的阅读卡片' }))
+    await user.click(screen.getByRole('tab', { name: '阅读卡片' }))
     expect((screen.getByRole('textbox', { name: '个人笔记' }) as HTMLInputElement).value).toBe('Keep my draft')
   })
 

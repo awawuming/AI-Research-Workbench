@@ -81,3 +81,31 @@ def test_title_suggestions_require_substantial_overlap(db):
 def test_identifier_urls_strip_versions_and_trailing_punctuation():
     assert identifiers('https://arxiv.org/abs/2012.12877v2. doi:10.1000/abc).') == {
         'doi': '10.1000/abc', 'arxiv_id': '2012.12877'}
+
+
+def test_author_year_and_narrative_citations_match_unnumbered_entries(tmp_path):
+    doc = pymupdf.open(); page = doc.new_page()
+    page.insert_text((60, 60), 'Attention is studied (Smith et al., 2020).', fontsize=12)
+    page.insert_text((60, 100), 'Jones et al. (2021) study robust features.', fontsize=12)
+    page.insert_text((60, 140), 'Unknown work (Nobody et al., 2019) is mentioned.', fontsize=12)
+    page = doc.new_page(); page.insert_text((60, 60), 'References', fontsize=16)
+    page.insert_text((60, 100), 'John Smith and Jane Doe. Attention Learning. 2020. doi:10.1000/attention', fontsize=10)
+    page.insert_text((60, 140), 'Mary Jones and John Roe. Robust Features. 2021. arXiv:2101.12345', fontsize=10)
+    content = doc.tobytes(); doc.close()
+    path = tmp_path / 'authors.pdf'; path.write_bytes(content)
+    data = extract(str(path), hashlib.sha256(content).hexdigest())
+    assert len(data['references']) == 2
+    assert [marker['numbers'] for marker in data['markers']] == [[1], [2], []]
+    assert all(marker['style'] == 'author-year' for marker in data['markers'])
+
+
+def test_ambiguous_author_year_never_auto_confirms_a_library_match(db, monkeypatch):
+    from types import SimpleNamespace
+    from app.domain.models import Paper
+    from app.modules.citations import service
+    db.get(Paper, 2).doi = '10.1000/attention'; db.commit()
+    document = {'markers': [{'id': 'author', 'numbers': [1, 2], 'ambiguous': True}],
+                'references': [{'number': 1, 'text': 'Smith. Attention. 2020.', 'doi': '10.1000/attention'}]}
+    monkeypatch.setattr(service, 'source_document', lambda *a: (SimpleNamespace(id=99), document))
+    result = service.resolve(db, 1, 99, 'author', 1)
+    assert result['status'] == 'confirm' and result['matches'][0]['basis'] == 'doi'
