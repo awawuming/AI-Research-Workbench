@@ -7,6 +7,7 @@
 - 更新步骤与整体验收清单：[`docs/RELEASE-ACCEPTANCE.md`](docs/RELEASE-ACCEPTANCE.md)
 - 阅读卡片、升级与验证说明：[`docs/READING-CARDS.md`](docs/READING-CARDS.md)
 - 第一阶段引用追踪与双论文阅读：[`docs/CITATION-WORKFLOW.md`](docs/CITATION-WORKFLOW.md)
+- 2026-12-02 CV/自监督初始知识库与 skills 工作流：[`docs/KNOWLEDGE-BASE-CV-SSL.md`](docs/KNOWLEDGE-BASE-CV-SSL.md)
 
 ## 技术栈
 

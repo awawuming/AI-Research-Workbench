@@ -7,6 +7,7 @@
 合并优先级（DATA-MODEL §4.9）：manual/locked > api-high > api-medium > heuristic。
 低置信外部命中只写 suggested_fields，永不直接覆盖。
 """
+
 from __future__ import annotations
 
 import re
@@ -28,17 +29,35 @@ from app.domain.models import (
 )
 
 # 字段置信度排序（值大者可覆盖值小者）
-_RANK = {("manual", None): 5, ("crossref", "high"): 3, ("arxiv", "high"): 3,
-         ("openalex", "high"): 3, ("crossref", "medium"): 2, ("openalex", "medium"): 2,
-         ("heuristic", "low"): 1}
+_RANK = {
+    ("manual", None): 5,
+    ("crossref", "high"): 3,
+    ("arxiv", "high"): 3,
+    ("openalex", "high"): 3,
+    ("crossref", "medium"): 2,
+    ("openalex", "medium"): 2,
+    ("heuristic", "low"): 1,
+}
 
-_TEXT_FIELDS = ["title", "authors", "year", "venue", "venue_type", "volume", "issue",
-                "pages", "abstract", "keywords"]
+_TEXT_FIELDS = [
+    "title",
+    "authors",
+    "year",
+    "venue",
+    "venue_type",
+    "volume",
+    "issue",
+    "pages",
+    "abstract",
+    "keywords",
+]
 
 
 def ensure_metadata_row(session: Session, paper_id: int) -> PaperMetadata:
     """取（或惰性创建）论文的元数据行。"""
-    meta = session.query(PaperMetadata).filter(PaperMetadata.paper_id == paper_id).first()
+    meta = (
+        session.query(PaperMetadata).filter(PaperMetadata.paper_id == paper_id).first()
+    )
     if meta is None:
         meta = PaperMetadata(paper_id=paper_id)
         session.add(meta)
@@ -70,10 +89,27 @@ def _title_similarity(a: str, b: str) -> float:
     return len(sa & sb) / len(sa | sb)
 
 
+def _normalized_title(text: str) -> str:
+    # \W 在 Unicode 模式下保留 CJK 等文字，去掉标点/空格/下划线
+    return re.sub(r"[\W_]+", "", (text or "").lower())
+
+
+def _title_matches(candidate: str, hint: str) -> bool:
+    """标题降级链只接受归一化后完全一致的标题。
+
+    相似但不同的论文（例如两篇主题不同的 self-supervised survey）在 0.75~0.95
+    的模糊区间会互相误配；大小写/标点差异由归一化吸收即可。
+    """
+    a, b = _normalized_title(candidate), _normalized_title(hint)
+    return bool(a) and a == b
+
+
 def _current_file_path(session: Session, paper: Paper) -> str | None:
     ver = (
         session.query(DocumentVersion)
-        .filter(DocumentVersion.paper_id == paper.id, DocumentVersion.is_current.is_(True))
+        .filter(
+            DocumentVersion.paper_id == paper.id, DocumentVersion.is_current.is_(True)
+        )
         .first()
     )
     if ver is None or ver.file is None:
@@ -85,7 +121,9 @@ def _current_file_path(session: Session, paper: Paper) -> str | None:
 def _current_filename(session: Session, paper: Paper) -> str | None:
     ver = (
         session.query(DocumentVersion)
-        .filter(DocumentVersion.paper_id == paper.id, DocumentVersion.is_current.is_(True))
+        .filter(
+            DocumentVersion.paper_id == paper.id, DocumentVersion.is_current.is_(True)
+        )
         .first()
     )
     return ver.file.original_filename if ver is not None and ver.file else None
@@ -96,8 +134,12 @@ def collect_candidates(session: Session, paper: Paper) -> tuple[list, dict]:
     from app.adapters.metadata_providers import arxiv, crossref, openalex
 
     settings = get_settings()
-    ctx = {"doi": paper.doi, "arxiv_id": paper.arxiv_id,
-           "first_pages": "", "heuristic_title": None}
+    ctx = {
+        "doi": paper.doi,
+        "arxiv_id": paper.arxiv_id,
+        "first_pages": "",
+        "heuristic_title": None,
+    }
     results: list = []
 
     path = _current_file_path(session, paper)
@@ -134,7 +176,7 @@ def collect_candidates(session: Session, paper: Paper) -> tuple[list, dict]:
         hint = ctx["heuristic_title"]
         try:
             for r in openalex.search_by_title(settings, hint):
-                if _title_similarity(r.fields.get("title", ""), hint) >= 0.75:
+                if _title_matches(r.fields.get("title", ""), hint):
                     results.append(r)
                     break
         except Exception:  # noqa: BLE001
@@ -142,7 +184,7 @@ def collect_candidates(session: Session, paper: Paper) -> tuple[list, dict]:
         if not results:
             try:
                 for r in crossref.search_by_title(settings, hint):
-                    if _title_similarity(r.fields.get("title", ""), hint) >= 0.75:
+                    if _title_matches(r.fields.get("title", ""), hint):
                         results.append(r)
                         break
             except Exception:  # noqa: BLE001
@@ -154,8 +196,11 @@ def collect_candidates(session: Session, paper: Paper) -> tuple[list, dict]:
             cc = openalex.fetch_citation_count(settings, ctx["doi"])
             if cc is not None:
                 results.append(
-                    ProviderResult(source="openalex", confidence="high",
-                                   fields={"citation_count": cc})
+                    ProviderResult(
+                        source="openalex",
+                        confidence="high",
+                        fields={"citation_count": cc},
+                    )
                 )
         except Exception:  # noqa: BLE001
             pass
@@ -185,27 +230,43 @@ def merge_results(session: Session, paper: Paper, results: list, ctx: dict) -> N
                     {"value": value, "fetched_at": now, "source": source}
                 ]
                 meta.citation_count = value
-            prov[field] = {"source": source, "confidence": confidence, "fetched_at": now}
+            prov[field] = {
+                "source": source,
+                "confidence": confidence,
+                "fetched_at": now,
+            }
             meta.field_provenance = dict(prov)  # 新对象：确保 SQLAlchemy 检测到变更
             return
 
         current = getattr(meta, field, None)
-        new_rank, cur_rank = _rank(source, confidence), _rank(
-            cur_prov.get("source", ""), cur_prov.get("confidence", "")
+        new_rank, cur_rank = (
+            _rank(source, confidence),
+            _rank(cur_prov.get("source", ""), cur_prov.get("confidence", "")),
         )
         if current is None or (current == [] and field == "keywords"):
             setattr(meta, field, value)
-            prov[field] = {"source": source, "confidence": confidence, "fetched_at": now}
+            prov[field] = {
+                "source": source,
+                "confidence": confidence,
+                "fetched_at": now,
+            }
         elif new_rank > cur_rank:
             # 旧值移入 suggested（保留最近一次被覆盖值，可人工找回）
             sugg = dict(meta.suggested_fields or {})
             sugg[field] = {"value": current, "from": cur_prov}
             meta.suggested_fields = sugg
             setattr(meta, field, value)
-            prov[field] = {"source": source, "confidence": confidence, "fetched_at": now}
+            prov[field] = {
+                "source": source,
+                "confidence": confidence,
+                "fetched_at": now,
+            }
         else:
             sugg = dict(meta.suggested_fields or {})
-            sugg[field] = {"value": value, "from": {"source": source, "confidence": confidence}}
+            sugg[field] = {
+                "value": value,
+                "from": {"source": source, "confidence": confidence},
+            }
             meta.suggested_fields = sugg
         meta.field_provenance = dict(prov)
 
@@ -233,7 +294,9 @@ def merge_results(session: Session, paper: Paper, results: list, ctx: dict) -> N
     if meta.title:
         fname = _current_filename(session, paper)
         stem = fname.rsplit(".", 1)[0] if fname and "." in fname else None
-        if paper.display_title.startswith("未命名") or (stem and paper.display_title == stem):
+        if paper.display_title.startswith("未命名") or (
+            stem and paper.display_title == stem
+        ):
             paper.display_title = meta.title
 
     # 回填标识符（从 PDF 里识别出的）——若与库内其他论文撞标识符，给可读的重复告警（R11）
@@ -241,7 +304,11 @@ def merge_results(session: Session, paper: Paper, results: list, ctx: dict) -> N
 
     if paper.doi is None and ctx.get("doi"):
         dup = session.scalar(
-            _select(Paper).where(Paper.doi == ctx["doi"], Paper.id != paper.id, Paper.deleted_at.is_(None))
+            _select(Paper).where(
+                Paper.doi == ctx["doi"],
+                Paper.id != paper.id,
+                Paper.deleted_at.is_(None),
+            )
         )
         if dup is not None:
             raise RuntimeError(
@@ -251,7 +318,11 @@ def merge_results(session: Session, paper: Paper, results: list, ctx: dict) -> N
         paper.doi = ctx["doi"]
     if paper.arxiv_id is None and ctx.get("arxiv_id"):
         dup = session.scalar(
-            _select(Paper).where(Paper.arxiv_id == ctx["arxiv_id"], Paper.id != paper.id, Paper.deleted_at.is_(None))
+            _select(Paper).where(
+                Paper.arxiv_id == ctx["arxiv_id"],
+                Paper.id != paper.id,
+                Paper.deleted_at.is_(None),
+            )
         )
         if dup is not None:
             raise RuntimeError(
@@ -281,7 +352,9 @@ def run_metadata_job(session: Session, job: ProcessingJob, progress) -> None:
     progress(100, "完成")
 
 
-def refresh_suggestions(session: Session, paper_id: int, field: str, action: str) -> dict:
+def refresh_suggestions(
+    session: Session, paper_id: int, field: str, action: str
+) -> dict:
     """采纳/拒绝 suggested_fields 中的影子值。"""
     meta = ensure_metadata_row(session, paper_id)
     sugg = dict(meta.suggested_fields or {})
@@ -295,7 +368,11 @@ def refresh_suggestions(session: Session, paper_id: int, field: str, action: str
         conf = (entry.get("from") or {}).get("confidence", "medium")
         prov = meta.field_provenance or {}
         setattr(meta, field, value)
-        prov[field] = {"source": src, "confidence": conf, "fetched_at": utcnow().isoformat()}
+        prov[field] = {
+            "source": src,
+            "confidence": conf,
+            "fetched_at": utcnow().isoformat(),
+        }
         meta.field_provenance = prov
         if field == "title":
             paper = session.get(Paper, paper_id)
