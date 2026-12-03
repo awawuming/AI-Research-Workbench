@@ -21,7 +21,7 @@
 
 ## 2. 交付文档路径
 
-全部位于 `D:\练手练习\项目\AI-Research-Workbench\docs\`：
+全部位于本仓库的 `docs/` 目录：
 
 1. [RESEARCH-WORKBENCH-PRODUCT-SPEC.md](RESEARCH-WORKBENCH-PRODUCT-SPEC.md) — 产品规格与工作流
 2. [RESEARCH-WORKBENCH-TECH-RESEARCH.md](RESEARCH-WORKBENCH-TECH-RESEARCH.md) — 技术调研与选型

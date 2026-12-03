@@ -63,7 +63,7 @@
 | `cross-paper-comparison` | 对比面板 / Markdown 导出 | 用多篇论文的证据卡做对照表，明确数据、分辨率、预训练、预算是否可比 |
 | `reproduction-audit` | 分析记录（`AnalysisRun`）/ 笔记 | 把论文、代码 commit、配置、日志交给 skill 审计；结论写回论文笔记 |
 
-这三个技能已安装在用户级 `C:\Users\123\.claude\skills\`，在本项目中直接可用；它们只定义流程，不提供后台调度、多智能体或 GPU 执行。
+这三个技能已安装在用户级 `~/.claude/skills/`（Windows: `%USERPROFILE%\.claude\skills\`），在本项目中直接可用；它们只定义流程，不提供后台调度、多智能体或 GPU 执行。
 
 示例触发：
 
