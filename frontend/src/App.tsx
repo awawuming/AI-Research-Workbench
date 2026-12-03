@@ -1,6 +1,6 @@
 // AI Research Workbench P1 主界面：文献库 + 导入 + 主题 + 任务进度
 import {
-  Alert, App as AntApp, Badge, Button, Drawer, Input, Modal, Popconfirm,
+  Alert, App as AntApp, Badge, Button, Drawer, Empty, Input, Modal, Popconfirm,
   Progress, Select, Space, Table, Tag, Tooltip, Typography, Upload,
 } from 'antd'
 import {
@@ -21,7 +21,7 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   unread: { label: '未读', color: 'default' },
   skimming: { label: '略读', color: 'processing' },
   deep_read: { label: '精读', color: 'success' },
-  archived: { label: '归档', color: 'purple' },
+  archived: { label: '归档', color: 'default' },
 }
 
 function ImportPanel({ onDone }: { onDone: () => void }) {
@@ -74,7 +74,7 @@ function ImportPanel({ onDone }: { onDone: () => void }) {
       </Space.Compact>
       {report && (
         <Alert style={{ marginTop: 12 }} type={report.failed > 0 ? 'warning' : 'success'}
-          message={`导入 ${report.imported} · 重复 ${report.duplicates} · 失败 ${report.failed}`}
+          title={`导入 ${report.imported} · 重复 ${report.duplicates} · 失败 ${report.failed}`}
           description={report.items.map((it, i) => (
             <div key={i} style={{ fontSize: 12 }}>
               <Tag color={it.kind === 'imported' ? 'green' : it.kind === 'failed' ? 'red' : 'orange'}>
@@ -82,7 +82,7 @@ function ImportPanel({ onDone }: { onDone: () => void }) {
               </Tag>
               {it.filename} {it.message ? `— ${it.message}` : ''}
             </div>
-          ))} closable onClose={() => setReport(null)} />
+          ))} closable={{ onClose: () => setReport(null) }} />
       )}
     </div>
   )
@@ -100,7 +100,7 @@ function JobBadge({ trigger }: { trigger: number }) {
         if (!stop) setJobs(list)
       } catch { /* backend down */ }
     }
-    const timer = setInterval(tick, 1200)
+    const timer = setInterval(() => { if (!document.hidden) tick() }, 4000)
     tick()
     return () => { stop = true; clearInterval(timer) }
   }, [trigger])
@@ -111,10 +111,10 @@ function JobBadge({ trigger }: { trigger: number }) {
       <Badge count={activeCount} offset={[-4, 4]}>
         <Button onClick={() => setOpen(true)}>任务</Button>
       </Badge>
-      <Drawer title="后台任务" open={open} onClose={() => setOpen(false)} width={480}>
+      <Drawer title="后台任务" open={open} onClose={() => setOpen(false)} size="min(480px, 100vw)">
         {jobs.length === 0 && <Typography.Text type="secondary">暂无任务</Typography.Text>}
         {jobs.map((j) => (
-          <div key={j.id} style={{ borderBottom: '1px solid #f0f0f0', padding: '8px 0' }}>
+          <div key={j.id} className="job-row">
             <Space>
               <Tag>{j.job_type}</Tag>
               <Typography.Text type="secondary">#{j.id} → paper {j.entity_id}</Typography.Text>
@@ -187,21 +187,29 @@ function SearchModal({ open, onClose, onOpenPaper }: {
     page_start: number; breadcrumb: string; text: string; score: number }[]>([])
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const doSearch = async () => {
     if (!q.trim()) return
     setBusy(true)
+    setError(null)
     try { setResults((await api.search(q.trim(), { top_k: 12 })).results) }
+    catch (e) { setError(String(e)) }
     finally { setBusy(false) }
   }
 
   return (
-    <Modal title="全库混合检索（向量 + 关键词）" open={open} onCancel={onClose} footer={null} width={720}>
+    <Modal title="全库混合检索（向量 + 关键词）" open={open} onCancel={onClose} footer={null}
+      width="min(720px, calc(100vw - 32px))">
       <Space.Compact style={{ width: '100%', marginBottom: 12 }}>
         <Input placeholder="跨论文搜索（如：attention 机制、中文 文献 分析）"
           value={q} onChange={(e) => setQ(e.target.value)} onPressEnter={doSearch} />
         <Button type="primary" icon={<SearchOutlined />} onClick={doSearch} loading={busy}>检索</Button>
       </Space.Compact>
+      {error && (
+        <Alert className="library-alert" type="error" showIcon
+          title="检索失败" description={error.replace(/^Error:\s*/, '')} />
+      )}
       {results.map((r) => (
         <div key={r.chunk_id} style={{ borderBottom: '1px solid #f0f0f0', padding: '8px 0', cursor: 'pointer' }}
           onClick={() => { onOpenPaper(r.paper_id); onClose() }}>
@@ -211,7 +219,8 @@ function SearchModal({ open, onClose, onOpenPaper }: {
         </div>
       ))}
       {results.length === 0 && !busy && (
-        <Typography.Text type="secondary">输入检索词；结果可点击跳转论文详情</Typography.Text>
+        <Empty className="empty-state" image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description="输入检索词，搜索结果可点击跳转到论文详情。" />
       )}
     </Modal>
   )
@@ -221,6 +230,9 @@ function AppInner() {
   const { message } = AntApp.useApp()
   const [papers, setPapers] = useState<Paper[]>([])
   const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [page, setPage] = useState(1)
   const [q, setQ] = useState('')
   const [topicId, setTopicId] = useState<number | null>(null)
@@ -245,51 +257,60 @@ function AppInner() {
   useEffect(() => { loadModels() }, [loadModels]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
-    const r = await api.listPapers({ q, topic_id: topicId, status, page, page_size: 50 })
-    setPapers(r.items); setTotal(r.total)
+    try {
+      const r = await api.listPapers({ q, topic_id: topicId, status, page, page_size: 50 })
+      setPapers(r.items); setTotal(r.total); setLoadError(null)
+    } catch (e) {
+      setLoadError(String(e))
+    }
   }, [q, topicId, status, page])
 
   useEffect(() => {
     let active = true
     api.listPapers({ q, topic_id: topicId, status, page, page_size: 50 })
       .then((r) => {
-        if (active) { setPapers(r.items); setTotal(r.total) }
+        if (active) { setPapers(r.items); setTotal(r.total); setLoadError(null) }
       })
-      .catch((e) => { if (active) message.error(String(e)) })
+      .catch((e) => {
+        if (active) { setPapers([]); setTotal(0); setLoadError(String(e)) }
+      })
+      .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [q, topicId, status, page, message])
+  }, [q, topicId, status, page, reloadKey])
   useEffect(() => {
     api.listTopics().then(setTopics).catch((e) => message.error(String(e)))
   }, [topicsOpen, message])
 
   const columns: ColumnsType<Paper> = useMemo(() => [
     {
-      title: '', key: 'star', width: 40,
+      title: '', key: 'star', width: 44,
       render: (_, p) => (
         <Button type="text" size="small"
-          icon={p.starred ? <StarFilled style={{ color: '#faad14' }} /> : <StarOutlined />}
+          aria-label={p.starred ? '取消星标' : '设为星标'}
+          icon={p.starred ? <StarFilled style={{ color: 'var(--star)' }} /> : <StarOutlined />}
           onClick={async (e) => { e.stopPropagation(); await api.patchPaper(p.id, { starred: !p.starred }); load() }} />
       ),
     },
     {
       title: '标题', dataIndex: 'display_title', key: 'title', ellipsis: true,
       render: (t: string, p) => (
-        <span className="paper-title" onClick={(e) => { e.stopPropagation(); setDetailId(p.id) }}>{t}</span>
+        <button type="button" className="paper-title" title={t}
+          onClick={(e) => { e.stopPropagation(); setDetailId(p.id) }}>{t}</button>
       ),
     },
-    { title: '年份', dataIndex: 'year', key: 'year', width: 70 },
-    { title: '来源', dataIndex: 'venue', key: 'venue', ellipsis: true, width: 180 },
+    { title: '年份', dataIndex: 'year', key: 'year', width: 72, align: 'right', className: 'num' },
+    { title: '来源', dataIndex: 'venue', key: 'venue', ellipsis: true, width: 180, responsive: ['sm'] },
     {
-      title: '状态', dataIndex: 'status', key: 'status', width: 90,
+      title: '状态', dataIndex: 'status', key: 'status', width: 92,
       render: (s: string) => <Tag color={STATUS_LABEL[s]?.color}>{STATUS_LABEL[s]?.label ?? s}</Tag>,
     },
     {
-      title: '主题', key: 'topics', width: 160,
+      title: '主题', key: 'topics', width: 160, responsive: ['md'],
       render: (_, p) => p.topics.map((t) => <Tag key={t.id} color="blue">{t.name}</Tag>),
     },
-    { title: '标签', key: 'tags', width: 140, render: (_, p) => p.tags.map((t) => <Tag key={t.id}>{t.name}</Tag>) },
+    { title: '标签', key: 'tags', width: 140, responsive: ['lg'], render: (_, p) => p.tags.map((t) => <Tag key={t.id}>{t.name}</Tag>) },
     {
-      title: '标识符', key: 'ids', width: 150,
+      title: '标识符', key: 'ids', width: 150, responsive: ['lg'],
       render: (_, p) => (
         <Space size={4}>
           {p.doi && <Tooltip title={p.doi}><Tag>DOI</Tag></Tooltip>}
@@ -315,6 +336,7 @@ function AppInner() {
               ? `可选本地问答；embedding 检索模型为 ${modelsInfo.embedding_model}`
               : 'Ollama 未在线——启动 Ollama 后刷新可选模型'}>
               <Select size="small" style={{ width: 180 }} value={modelsInfo?.active_chat_model}
+                aria-label="本地问答模型"
                 placeholder="本地问答（可选）" loading={!modelsInfo}
                 status={modelsInfo && !modelsInfo.ollama_online ? 'warning' : undefined}
                 options={(modelsInfo?.chat_models ?? []).map((m) => ({ value: m, label: m }))}
@@ -334,29 +356,52 @@ function AppInner() {
       </header>
 
       <div className="page-body">
-        <div className="toolbar-row">
-          <Button size="small" icon={<SearchOutlined />} onClick={() => setSearchOpen(true)}>全库检索</Button>
-          <Button size="small" onClick={() => setCompareOpen(true)}>阅读对比</Button>
-          <Button size="small" icon={<ExportOutlined />} onClick={() => setTopicsOpen(true)}>主题</Button>
-          <span style={{ flex: 1 }} />
-          <Button size="small" icon={<DownloadOutlined />} href="/api/v1/export/papers.csv" target="_blank">CSV</Button>
-          <Button size="small" icon={<DownloadOutlined />} href="/api/v1/export/papers.json" target="_blank">JSON</Button>
-          <Input.Search placeholder="搜索标题 / DOI / arXiv" allowClear style={{ width: 260 }}
-            onSearch={(v) => { setQ(v); setPage(1) }} />
-          <Select placeholder="主题过滤" allowClear style={{ width: 150 }} value={topicId}
-            options={topics.map((t) => ({ value: t.id, label: t.name }))}
-            onChange={(v) => { setTopicId(v ?? null); setPage(1) }} />
-          <Select placeholder="状态" allowClear style={{ width: 110 }} value={status}
-            options={Object.entries(STATUS_LABEL).map(([v, o]) => ({ value: v, label: o.label }))}
-            onChange={(v) => { setStatus(v ?? null); setPage(1) }} />
+        <div className="library-toolbar">
+          <div className="toolbar-group toolbar-group--filters">
+            <Input.Search className="library-search" placeholder="筛选标题 / DOI / arXiv" allowClear
+              aria-label="筛选文献"
+              onSearch={(v) => { setLoading(true); setQ(v); setPage(1) }} />
+            <Select placeholder="主题" allowClear style={{ width: 150 }} value={topicId}
+              aria-label="按主题筛选"
+              options={topics.map((t) => ({ value: t.id, label: t.name }))}
+              onChange={(v) => { setLoading(true); setTopicId(v ?? null); setPage(1) }} />
+            <Select placeholder="状态" allowClear style={{ width: 110 }} value={status}
+              aria-label="按阅读状态筛选"
+              options={Object.entries(STATUS_LABEL).map(([v, o]) => ({ value: v, label: o.label }))}
+              onChange={(v) => { setLoading(true); setStatus(v ?? null); setPage(1) }} />
+          </div>
+          <div className="toolbar-group toolbar-group--actions">
+            <Button size="small" icon={<SearchOutlined />} onClick={() => setSearchOpen(true)}>语义检索</Button>
+            <Button size="small" onClick={() => setCompareOpen(true)}>阅读对比</Button>
+            <Button size="small" icon={<ExportOutlined />} onClick={() => setTopicsOpen(true)}>管理主题</Button>
+            <span className="library-divider" aria-hidden="true" />
+            <Button size="small" icon={<DownloadOutlined />} href="/api/v1/export/papers.csv" target="_blank">CSV</Button>
+            <Button size="small" icon={<DownloadOutlined />} href="/api/v1/export/papers.json" target="_blank">JSON</Button>
+          </div>
         </div>
 
+        {loadError && (
+          <Alert className="library-alert" type="error" showIcon
+            closable={{ onClose: () => setLoadError(null) }}
+            title="无法加载文献库"
+            description={<span>请确认后端服务和数据库已启动，然后重试。<code className="error-detail">{loadError.replace(/^Error:\s*/, '')}</code></span>}
+            action={<Button size="small" onClick={() => { setLoading(true); setReloadKey((k) => k + 1) }}>重试</Button>} />
+        )}
+
         <Table<Paper> rowKey="id" className="paper-table" columns={columns} dataSource={papers}
-          size="middle"
-          pagination={{ current: page, pageSize: 50, total, onChange: setPage, showTotal: (t) => `共 ${t} 篇` }}
+          size="middle" loading={loading}
+          locale={{
+            emptyText: (
+              <Empty className="empty-state" image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="还没有文献。导入 PDF，或粘贴 DOI / arXiv ID 开始。">
+                <Button type="primary" onClick={() => setImportOpen(true)}>导入论文</Button>
+              </Empty>
+            ),
+          }}
+          pagination={{ current: page, pageSize: 50, total, onChange: (p) => { setLoading(true); setPage(p) }, showTotal: (t) => `共 ${t} 篇` }}
           onRow={(p) => ({ onClick: () => setDetailId(p.id), style: { cursor: 'pointer' } })} />
 
-        <Drawer title="导入论文" open={importOpen} onClose={() => setImportOpen(false)} width={520}>
+        <Drawer title="导入论文" open={importOpen} onClose={() => setImportOpen(false)} size="min(520px, 100vw)">
           <ImportPanel onDone={() => { load(); setJobTrigger((x) => x + 1) }} />
         </Drawer>
         <TopicsModal open={topicsOpen} onClose={() => setTopicsOpen(false)}

@@ -41,7 +41,7 @@ export default function ModelSettings({ open, onClose, onSaved }: {
     try { setFeedback((await api.checkAnalysis()).message) }
     catch (e) { setFeedback(String(e)) } finally { setBusy(false) }
   }
-  return <Modal open={open} onCancel={close} footer={null} title="双 AI 分工与分析 API" width={660}>
+  return <Modal open={open} onCancel={close} footer={null} title="双 AI 分工与分析 API" width="min(660px, calc(100vw - 32px))">
     <Typography.Paragraph>本地 embedding 负责论文向量化和检索；以下 API 负责选字解释、文章审阅与跨论文分析。</Typography.Paragraph>
     <Typography.Paragraph type="secondary">分析仅发送界面可预览的原文片段。原始 PDF、笔记和来源记录保存在本地。</Typography.Paragraph>
     {feedback && <Alert title={feedback} type="info" style={{ marginBottom: 12 }} />}

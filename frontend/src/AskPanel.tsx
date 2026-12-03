@@ -52,10 +52,10 @@ export default function AskPanel({ paperId, onJumpEvidence, onVerifiedAnswer }: 
           value={question} onChange={(e) => setQuestion(e.target.value)} onPressEnter={ask} />
         <Button type="primary" icon={<CaretRightOutlined />} onClick={ask} loading={busy}>提问</Button>
       </Space.Compact>
-      {err && <Alert style={{ marginTop: 8 }} type="error" message={err} />}
+      {err && <Alert style={{ marginTop: 8 }} type="error" title={err} />}
       {answer && (
         <Alert style={{ marginTop: 10 }} type={notFound ? 'warning' : 'info'}
-          message={notFound
+          title={notFound
             ? '未找到——论文中没有足够依据回答该问题（无证据不回答）'
             : <Typography.Paragraph style={{ marginBottom: 0, whiteSpace: 'pre-wrap' }}>
                 {answer}{streaming && <Typography.Text type="secondary"> ▌</Typography.Text>}

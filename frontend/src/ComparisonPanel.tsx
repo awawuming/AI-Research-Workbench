@@ -27,7 +27,7 @@ export default function ComparisonPanel({ open, onClose, papers }: {
       <Button onClick={load} loading={busy} disabled={ids.length < 2}>加载 / 刷新对比</Button>
       <Button href={api.comparisonExportUrl(ids)} disabled={!rows.length || busy}>导出对比 Markdown</Button>
     </Space>
-    {error && <Alert type="error" message={error} />}
+    {error && <Alert type="error" title={error} />}
     {busy ? <Spin /> : rows.length > 0 && <div style={{ overflowX: 'auto' }}>
       <table className="reading-comparison">
         <thead><tr><th>阅读维度</th>{rows.map(row => <th key={row.paper_id}>

@@ -1,6 +1,6 @@
 // 论文详情抽屉：元数据（含溯源徽标/锁定/影子建议）+ 解析/阅读 + 带证据问答
 import {
-  Button, Descriptions, Drawer, Form, Input, InputNumber, Popconfirm, Select,
+  Alert, Button, Descriptions, Drawer, Form, Input, InputNumber, Popconfirm, Select, Skeleton,
   Space, Tag, Tooltip, Typography, App as AntApp,
 } from 'antd'
 import { FileTextOutlined, ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons'
@@ -31,6 +31,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
 }) {
   const { message } = AntApp.useApp()
   const [detail, setDetail] = useState<PaperDetail | null>(null)
+  const [loadError, setLoadError] = useState<{ id: number; message: string } | null>(null)
   const [form] = Form.useForm()
   const [saving, setSaving] = useState(false)
   const [allTopics, setAllTopics] = useState<{ id: number; name: string }[]>([])
@@ -65,12 +66,30 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
     onOpenReader(detail.id, hl)
   }
 
-  useEffect(() => { load().catch((e) => message.error(String(e))) }, [paperId]) // eslint-disable-line
+  useEffect(() => {
+    load().catch((e) => {
+      if (paperId != null) setLoadError({ id: paperId, message: String(e) })
+      message.error(String(e))
+    })
+  }, [paperId]) // eslint-disable-line
   useEffect(() => {
     api.listTopics().then(setAllTopics).catch((e) => message.error(String(e)))
   }, [paperId, message]) // eslint-disable-line
 
-  if (!detail || detail.id !== paperId) return <Drawer open={paperId != null} onClose={onClose} width={640}><Typography.Text type="secondary">加载中…</Typography.Text></Drawer>
+  const errorForThisPaper = paperId != null && loadError?.id === paperId ? loadError.message : null
+  if (!detail || detail.id !== paperId) return (
+    <Drawer open={paperId != null} onClose={onClose} size="min(680px, 100vw)" title="论文详情">
+      {errorForThisPaper ? (
+        <Alert type="error" showIcon title="无法加载论文详情"
+          description={<span>请确认后端服务可用，然后重试。<code className="error-detail">{errorForThisPaper.replace(/^Error:\s*/, '')}</code></span>}
+          action={<Button size="small" onClick={() => {
+            load().catch((e) => { if (paperId != null) setLoadError({ id: paperId, message: String(e) }) })
+          }}>重试</Button>} />
+      ) : (
+        <Skeleton active paragraph={{ rows: 8 }} />
+      )}
+    </Drawer>
+  )
 
   const meta = detail.metadata_row
   const locked = new Set(meta?.locked_fields ?? [])
@@ -109,11 +128,12 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
   const currentVer = detail.versions.find((v) => v.is_current)
 
   return (
-    <Drawer open={paperId != null} onClose={onClose} width={680}
+    <Drawer open={paperId != null} onClose={onClose} size="min(680px, 100vw)"
       title={
         <Space>
           <Button type="text" size="small" onClick={toggleStar}
-            icon={detail.starred ? <StarFilled style={{ color: '#faad14' }} /> : <StarOutlined />} />
+            aria-label={detail.starred ? '取消星标' : '设为星标'}
+            icon={detail.starred ? <StarFilled style={{ color: 'var(--star)' }} /> : <StarOutlined />} />
           <span style={{ maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {detail.display_title}
           </span>
@@ -125,13 +145,13 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
             options={[{ value: 'unread', label: '未读' }, { value: 'skimming', label: '略读' },
               { value: 'deep_read', label: '精读' }, { value: 'archived', label: '归档' }]} />
           <Tooltip title="重新跑元数据任务">
-            <Button icon={<ReloadOutlined />} onClick={async () => {
+            <Button icon={<ReloadOutlined />} aria-label="重新提取元数据" onClick={async () => {
               const r = await api.refreshMetadata(detail.id)
               message.info(`已派发元数据任务 #${r.job_id}`)
             }} />
           </Tooltip>
           <Tooltip title={docInfo?.parsed ? '已解析，点击重新解析' : '解析 PDF（章节/分块/索引）'}>
-            <Button icon={<FileTextOutlined />} onClick={async () => {
+            <Button icon={<FileTextOutlined />} aria-label="解析 PDF" onClick={async () => {
               const r = await api.parsePaper(detail.id)
               message.info(`已派发解析任务 #${r.job_id}，完成后可阅读与问答`)
             }} />
@@ -175,7 +195,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
         </Descriptions.Item>
       </Descriptions>
 
-      <div className="section-label">Topics · 主题</div>
+      <div className="section-label">主题</div>
       <Select mode="multiple" style={{ width: '100%', marginBottom: 16 }}
         placeholder="加入研究主题，如视觉表征学习"
         value={detail.topics.map((t) => t.id)}
@@ -187,9 +207,9 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
           for (const id of next) if (!cur.has(id)) toggleTopic(id, true)
         }} />
 
-      <div className="section-label">Metadata · 元数据（人工修正即锁定）</div>
+      <div className="section-label">元数据（人工修正即锁定）</div>
       {suggested.length > 0 && (
-        <div style={{ background: '#fffbe6', border: '1px solid #ffe58f', borderRadius: 6, padding: 8, marginBottom: 12 }}>
+        <div className="suggestion-box">
           <Typography.Text type="warning">低置信外部命中（采纳才会写入）：</Typography.Text>
           {suggested.map(([field, sug]) => (
             <div key={field} style={{ marginTop: 4 }}>
@@ -205,12 +225,12 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
         <Form.Item name="title" label={<span>标题 <ProvenanceTag prov={meta?.field_provenance?.title} />{locked.has('title') && <Tag color="gold">外部更新已锁定</Tag>}</span>}>
           <Input />
         </Form.Item>
-        <Space size="large" style={{ display: 'flex' }}>
+        <Space size="large" wrap style={{ display: 'flex' }}>
           <Form.Item name="year" label={<span>年份 <ProvenanceTag prov={meta?.field_provenance?.year} /></span>}>
             <InputNumber min={1000} max={2100} />
           </Form.Item>
           <Form.Item name="venue" label={<span>期刊/会议 <ProvenanceTag prov={meta?.field_provenance?.venue} /></span>}>
-            <Input style={{ width: 300 }} />
+            <Input className="venue-input" />
           </Form.Item>
         </Space>
         <Form.Item name="abstract" label={<span>摘要 <ProvenanceTag prov={meta?.field_provenance?.abstract} /></span>}>
@@ -219,7 +239,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
         <Button type="primary" onClick={saveManual} loading={saving}>保存人工修正</Button>
       </Form>
 
-      <div className="section-label">Document Files · 文件版本</div>
+      <div className="section-label">文件版本</div>
       <Descriptions size="small" bordered column={1}>
         {detail.versions.map((v) => (
           <Descriptions.Item key={v.id} label={`v${v.version_no}${v.is_current ? '（当前）' : ''}`}>
@@ -230,7 +250,7 @@ export default function PaperDrawer({ paperId, onClose, onChanged, onOpenReader 
         ))}
       </Descriptions>
 
-      <div className="section-label">Reading &amp; Ask · 解析与问答</div>
+      <div className="section-label">解析与问答</div>
       <div style={{ marginBottom: 10 }}>
         {docInfo?.parsed ? (
           <Tag color={docInfo.quality === 'high' ? 'green' : 'orange'}>
