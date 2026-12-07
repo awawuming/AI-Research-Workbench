@@ -16,7 +16,7 @@
 
 - **文献匹配不等于证据验证。** 标识符用于确认论文身份；相关段落是检索候选，不证明该段落支持主论文的结论，也不显示虚构的置信百分比。
 - 原文匹配只查自己的未删除文献库，无联网搜索、自动下载或远程模型调用。
-- 本阶段支持带文本层 PDF 的方括号数字引用和编号参考文献列表；支持逗号、分号及最多 20 项的短范围。作者—年份、上标数字、跨行拆开的正文引用、无编号文献表及 OCR 识别未实现。
+- 带文本层的 PDF 支持方括号数字引用和编号参考文献列表；支持逗号、分号及最多 20 项的短范围。同一文本块中分在相邻两行的数字引用也可点击，每行只高亮该行对应的部分。为避免串栏，不跨栏、块或页拼接；上标数字、OCR 不在范围内。常见作者—年份和无编号条目按启发式匹配，不能保证识别。
 - 需要 `References` / `Bibliography` / `参考文献` 标题。复杂双栏、字体拆分、标题缺失可能造成识别失败；系统提示无法识别，不补写引用关系。
 - 库中无文献时保留参考条目，存在 DOI / arXiv ID 时提供论文来源链接。库中已有条目但无 PDF 时，可从旁栏直接导入文件到该条目。
 - 目标未解析时可派发解析任务；本地 embedding 服务离线、索引不兼容或无可靠命中时显示明确状态，目标 PDF 仍可阅读。
@@ -44,6 +44,12 @@
 - 前端：`npm test`。覆盖主论文不重新挂载、阅读位置恢复、草稿保留、标题确认、过期结果忽略，以及按文件版本保存阅读状态。
 - 其他：`npm run build`、`npm run lint`、`lint-imports`。
 
-验证使用合成 PDF 与离线模型替身，没有宣称真实论文引用识别率、语义检索质量或浏览器视觉验收已通过。
+自动回归使用合成 PDF 与离线模型替身。另可手动下载 [DINO（ICCV 2021）](https://openaccess.thecvf.com/content/ICCV2021/papers/Caron_Emerging_Properties_in_Self-Supervised_Vision_Transformers_ICCV_2021_paper.pdf) 和 [MAE（CVPR 2022）](https://openaccess.thecvf.com/content/CVPR2022/papers/He_Masked_Autoencoders_Are_Scalable_Vision_Learners_CVPR_2022_paper.pdf) 两份会议版 PDF，从 `backend/` 运行：
 
-本阶段聚焦已约定的引用追踪工作流。双 AI 的远程分析配置、选字解释菜单、作者—年份引用、三篇以上论文工作区，以及跨论文证据收藏留到后续阶段；保留现有本地检索和分析配置。
+```sh
+ARW_DINO_ICCV21_PDF=/path/to/dino.pdf ARW_MAE_CVPR22_PDF=/path/to/mae.pdf python -m pytest -q unit_tests/test_citation_line_wrap.py
+```
+
+此检查固定 PDF 的 SHA-256，验证第 3 页跨两行的引用组 `[9, 14, 11, 23, 26]` 返回两个定位框，且五个编号分别对应唯一的参考条目；另验证 MAE 第 3 页的 [16] 对应 ViT 的待确认标题候选、[2] 对应 BEiT 的 arXiv 匹配。没有提供相应文件时只跳过该公开样本检查，合成样例照常执行。无需导入文献库、访问模型或把 PDF 提交到仓库；成功不代表其他论文的识别率、语义检索或视觉验收。
+
+这项解析改动不改变模型配置、数据库或现有阅读器接口。

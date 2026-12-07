@@ -20,7 +20,7 @@ AUTHOR_ENTRY = re.compile(r"^[A-Z][A-Za-z’'-]+(?:,|\s+[A-Z](?:\.|[a-z]))")
 def expand_numbers(value: str) -> list[int]:
     result = []
     for part in re.split(r"[,，;；]", value):
-        ends = re.split(r"[–—-]", part.strip())
+        ends = [n.strip() for n in re.split(r"[–—-]", part.strip())]
         if len(ends) == 1 and ends[0].isdigit():
             result.append(int(ends[0]))
         elif len(ends) == 2 and all(e.isdigit() for e in ends):
@@ -49,12 +49,38 @@ def normalized_rect(page, rect) -> list[float]:
         r.x1 / bounds.width, r.y1 / bounds.height)]
 
 
+def _wrapped_group(page, left_line, right_line, left: str, right: str) -> dict | None:
+    """Join one numeric marker across adjacent lines of the same text block."""
+    start, end = left.rfind('['), right.find(']')
+    if start < 0 or end < 0:
+        return None
+    tail, head = left[start:], right[:end + 1]
+    label = f'{tail} {head}'
+    match = MARKER.fullmatch(label)
+    if not match or not (numbers := expand_numbers(match.group(1))):
+        return None
+    # Text extraction can group table cells or columns into one block. Only
+    # join horizontally overlapping, consecutive left-to-right physical lines.
+    a, b = pymupdf.Rect(left_line['bbox']), pymupdf.Rect(right_line['bbox'])
+    if (min(left_line['dir'][0], right_line['dir'][0]) < .99
+            or min(a.x1, b.x1) <= max(a.x0, b.x0)
+            or not 0 < b.y0 - a.y0 <= 1.8 * max(a.height, b.height)):
+        return None
+    first = page.search_for(tail, clip=a)
+    second = page.search_for(head, clip=b)
+    if not first or not second:
+        return None
+    return {'label': label, 'numbers': numbers,
+            'rects': [normalized_rect(page, first[-1]), normalized_rect(page, second[0])]}
+
+
 @lru_cache(maxsize=12)
 def _extract(path: str, sha256: str) -> dict:
     """Cache by immutable file identity, not paper ID or mutable current-version state."""
     entries = []
     markers = []
     in_references = False
+    numbered_references = False
     current = None
     warnings = []
     with pymupdf.open(path) as doc:
@@ -66,11 +92,17 @@ def _extract(path: str, sha256: str) -> dict:
                 round(b['bbox'][1] / 4), b['bbox'][0]))
             for bi, block in enumerate(blocks):
                 lines = block.get('lines', [])
-                paragraph = ' '.join(''.join(s['text'] for s in ln['spans']) for ln in lines)
+                raw_lines = [''.join(s['text'] for s in ln['spans']) for ln in lines]
+                paragraph = ' '.join(raw_lines)
+                next_offset = 0
                 for li, line in enumerate(lines):
-                    text = ''.join(s['text'] for s in line['spans']).strip()
+                    raw = raw_lines[li]
+                    text = raw.strip()
+                    offset = next_offset + len(raw) - len(raw.lstrip())
+                    next_offset += len(raw) + 1
                     if HEADING.fullmatch(text):
                         in_references = True
+                        numbered_references = False
                         current = None
                         continue
                     if in_references:
@@ -79,11 +111,18 @@ def _extract(path: str, sha256: str) -> dict:
                             current = None
                             continue
                         entry = ENTRY.match(text)
+                        # A line-wrapped publication year (e.g. '2018. 1, 4')
+                        # is not a new decimal item in the middle of a bibliography.
+                        if (entry and entry.group(2) and current
+                                and 1900 <= int(entry.group(2)) <= 2099
+                                and int(entry.group(2)) != current['number'] + 1):
+                            entry = None
                         if entry:
+                            numbered_references = True
                             current = {'number': int(entry.group(1) or entry.group(2)), 'text': text,
                                        'page': pno + 1, 'rects': [normalized_rect(page, line['bbox'])]}
                             entries.append(current)
-                        elif ((li == 0 or current is None) and AUTHOR_ENTRY.match(text)
+                        elif (not numbered_references and (li == 0 or current is None) and AUTHOR_ENTRY.match(text)
                               and re.search(r'\b(?:19|20)\d{2}[a-z]?\b', paragraph)):
                             current = {'number': 0, 'style': 'author-year', 'text': text,
                                        'page': pno + 1, 'rects': [normalized_rect(page, line['bbox'])]}
@@ -101,13 +140,18 @@ def _extract(path: str, sha256: str) -> dict:
                                          if earlier.group() == match.group())
                         chosen = rects[occurrence:occurrence + 1]
                         if chosen:
-                            offset = sum(len(''.join(s['text'] for s in earlier['spans'])) + 1 for earlier in lines[:li])
                             start = max(0, offset + match.start() - 1000)
                             end = offset + match.end() + 1000
                             markers.append({'id': f'{pno + 1}:{bi}:{li}:{mi}', 'page': pno + 1,
                                             'label': match.group(), 'numbers': numbers,
                                             'rects': [normalized_rect(page, r) for r in chosen],
                                             'context': paragraph[start:end]})
+                    if li + 1 < len(lines) and '[' in text and not text.endswith(']'):
+                        wrapped = _wrapped_group(page, line, lines[li + 1], text, raw_lines[li + 1].strip())
+                        if wrapped:
+                            at = offset + text.rfind('[')
+                            markers.append({**wrapped, 'id': f'{pno + 1}:{bi}:{li}:w', 'page': pno + 1,
+                                            'context': paragraph[max(0, at - 1000):at + len(wrapped['label']) + 1000]})
                     for ai, match in enumerate(list(AUTHOR_GROUP.finditer(text)) + list(AUTHOR_NARRATIVE.finditer(text))):
                         queries = AUTHOR_QUERY.findall(match.group())
                         if not queries:
