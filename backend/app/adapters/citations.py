@@ -88,7 +88,7 @@ def _extract(path: str, sha256: str) -> dict:
             blocks = [b for b in page.get_text('dict')['blocks'] if b.get('type') == 0]
             two_columns = _detect_two_column(page)
             blocks.sort(key=lambda b: (
-                int(b['bbox'][0] >= page.rect.width * .42) if two_columns else 0,
+                int(b['bbox'][0] >= page.cropbox.width * .42) if two_columns else 0,
                 round(b['bbox'][1] / 4), b['bbox'][0]))
             for bi, block in enumerate(blocks):
                 lines = block.get('lines', [])

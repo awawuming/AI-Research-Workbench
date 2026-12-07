@@ -112,7 +112,8 @@ def _detect_two_column(page: pymupdf.Page) -> bool:
     blocks = [b for b in page.get_text("blocks") if b[6] == 0]
     if len(blocks) < 6:
         return False
-    w = page.rect.width
+    # Text bounds are unrotated; Page.rect swaps axes at 90/270 degrees.
+    w = page.cropbox.width
     left = [b for b in blocks if b[2] <= w * 0.58]
     right = [b for b in blocks if b[0] >= w * 0.42]
     cross = len(blocks) - len(left) - len(right)
@@ -123,7 +124,7 @@ def _ordered_blocks(page: pymupdf.Page) -> list[tuple]:
     """单栏：按 (y,x)；双栏：左列 (y,x) → 右列 (y,x)。"""
     blocks = [b for b in page.get_text("blocks") if b[6] == 0 and b[4].strip()]
     if _detect_two_column(page):
-        w = page.rect.width
+        w = page.cropbox.width
         left = sorted((b for b in blocks if b[2] <= w * 0.58), key=lambda b: (b[1], b[0]))
         right = sorted((b for b in blocks if b[2] > w * 0.58), key=lambda b: (b[1], b[0]))
         return left + right

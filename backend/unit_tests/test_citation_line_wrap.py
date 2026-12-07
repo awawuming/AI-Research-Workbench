@@ -98,3 +98,42 @@ def test_opt_in_mae_cvpr22_reference_targets(db):
     for number, target, basis in [(16, 2, 'title'), (2, 3, 'arxiv')]:
         assert any(m['page'] == 3 and m['numbers'] == [number] for m in result['markers'])
         assert [(r['paper_id'], r['basis']) for r in match_reference(db, 1, entries[number])] == [(target, basis)]
+
+
+@pytest.mark.parametrize('rotation', [0, 90, 180, 270])
+def test_two_column_groups_and_bibliography_use_unrotated_layout(tmp_path, rotation):
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=840)
+    for x, y, text in [
+        (40, 50, 'This paper has two text columns.'),
+        (40, 100, 'Left numbered group [1,\n2] fits its paragraph.'),
+        (40, 155, 'Left block ends with a fragment [8,'),
+        (320, 55, 'Right reference anchors follow their own order.'),
+        (320, 109, 'Right numbered group [3,\n4] fits its paragraph.'),
+        (320, 170, '9] starts in a separate column.'),
+    ]:
+        page.insert_text((x, y), text, fontsize=12)
+    page.set_rotation(rotation)
+
+    bib = doc.new_page(width=600, height=840)
+    # Despite being higher on the page, the right-column items follow the
+    # left-column heading and items in the reading order.
+    for x, y, text in [
+        (320, 36, '[4] Reference near the top of the right column.'),
+        (320, 78, '[5] Independent bibliography item.'),
+        (40, 110, 'References'),
+        (320, 143, '[6] Third entry from the right column.'),
+        (40, 180, '[1] First entry from the left column.'),
+        (40, 220, '[2] Independent bibliography item.'),
+        (40, 260, '[3] Third entry from the left column.'),
+    ]:
+        bib.insert_text((x, y), text, fontsize=11)
+    bib.set_rotation(rotation)
+
+    result = parse_pdf(doc, tmp_path)
+    assert [r['number'] for r in result['references']] == [1, 2, 3, 4, 5, 6]
+    # Each group has two clickable rectangles. Never join [8, and 9] across
+    # columns, or publish the early right-column bibliography as body markers.
+    assert [(m['page'], m['numbers'], len(m['rects'])) for m in result['markers']] == [
+        (1, [1, 2], 2), (1, [3, 4], 2),
+    ]
